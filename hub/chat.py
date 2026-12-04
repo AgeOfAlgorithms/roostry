@@ -780,6 +780,10 @@ class Chat:
     # -- messages ----------------------------------------------------------------------------------------------
     def ping(self, agent, msg_id, why):
         self.db.execute('INSERT INTO inbox (agent, msg, why) VALUES (?,?,?)', (agent, msg_id, why))
+        self.nudge(agent, msg_id, why)
+
+    def nudge(self, agent, msg_id, why):
+        """tell an agent about a message already in its inbox: its listener, else its harness adapter"""
         heard = False
         hookf = self.hook_listener.get(agent)
         if hookf and not hookf.done():                 # (a hook-armed listener wakes the session: an older background

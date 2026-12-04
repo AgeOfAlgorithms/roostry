@@ -34,7 +34,8 @@ import adapters
 DELAY = 3.0             # (a listener that is just re-arming - after a hub restart, a hook between turns - gets this long)
 ACK_SECS = 10.0
 COOLDOWN = 300.0
-WAKE_WHY = ('dm', 'mention', 'everyone', 'default')
+WAKE_WHY = ('dm', 'mention', 'everyone', 'default', 'schedule')   # (schedule: a scheduled task's run - it
+#  never reached an agent that was not listening before, 2026-12-04)
 APP_ID = 'Roostry.Hub'
 PS_APP_ID = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe'
 

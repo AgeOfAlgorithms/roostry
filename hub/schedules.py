@@ -266,6 +266,8 @@ class Sched:
         if last_msg and self.db.execute('SELECT 1 FROM inbox WHERE agent=? AND msg=? AND read IS NULL',
                                         (who, last_msg)).fetchone():
             self.db.execute('UPDATE schedules SET skipped=skipped+1 WHERE id=?', (sid,))
+            if force:                                    # (run now while the last run is unread: wake the agent for
+                chat.nudge(who, last_msg, 'schedule')    #  that one again, no second message)
             return None
         room = chat.room('schedules')
         if not room:

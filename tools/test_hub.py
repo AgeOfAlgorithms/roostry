@@ -844,6 +844,9 @@ subprocess.run([PY, HUBCLI, 'who'], env=dict(BASE, HUB_AGENT='pullbot', HUB_HARN
                timeout=30)
 subprocess.run([PY, HUBCLI, 'who'], env=dict(BASE, HUB_AGENT='lonebot', HUB_HARNESS='noadapter'), capture_output=True,
                timeout=30)
+subprocess.run([PY, HUBCLI, 'who'], env=dict(BASE, HUB_AGENT='schedbot', HUB_HARNESS='noadapter'), capture_output=True,
+               timeout=30)                                          # (long before its schedule runs: an agent that talked
+#  to the hub in the last 15 s counts as at work, and is not woken)
 feed = subprocess.Popen([PY, HUBCLI, 'wake-listen', '--harness', 'testharness', '--can', 'wake_closed'], env=penv,
                         stdout=subprocess.PIPE, text=True)
 time.sleep(16)                                                    # (an outside agent that just talked counts as working)
@@ -907,6 +910,19 @@ hub(A, 'dm', 'mmmmmmmm', 'you are listening')
 time.sleep(5)
 check('an agent that listens needs no wake request', len(wakes()) == n1, wakes()[:1])
 lis3.kill()
+out = hub(A, 'schedule', 'schedbot', 'daily 18:00', 'collect the stats')
+sch = next(i for i in json.loads(http('/api/schedules')[1])['items'] if i['what'] == 'collect the stats')
+http('/api/schedules/act', {'id': sch['id'], 'act': 'run'}, {'X-Hub': '1'})
+time.sleep(5)
+sdb = __import__('sqlite3').connect(os.path.join(TMP, 'hub.db'))
+sid_ = next(a['id'] for a in json.loads(http('/api/chat')[1])['agents'] if a['handle'] == 'schedbot')
+srows = sdb.execute('SELECT reason FROM wakes WHERE agent=?', (sid_,)).fetchall()
+check('a scheduled task for an agent that is not listening wakes it (a wake request, reason schedule)',
+      srows == [('schedule',)], (out, srows))
+sdb.execute('DELETE FROM wakes WHERE agent=?', (sid_,))             # (as if the cooldown had passed)
+sdb.commit()
+hub(A, 'schedule', 'delete', str(sch['id']))
+sdb.close()
 
 # one agent with two listeners (an Antigravity conversation loaded in two hosts): a ping ends only the newest
 old_l = subprocess.Popen([PY, HUBCLI, 'listen', '--minutes', '2'], env=dict(BASE, CLAUDE_CODE_SESSION_ID='nnnnnnnn-test'),
