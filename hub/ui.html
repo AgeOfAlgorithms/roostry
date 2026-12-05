@@ -504,8 +504,10 @@
 </div>
 <div id="view-schedules" hidden>
   <div class="empty">At the times you set, <span class="pipname" id="sc-pip">Ami</span> posts the task in #schedules and pings the agent:
-    a listening session wakes at once, any other one gets it at its next turn. As often as every minute. If the last one is
-    still unread, that run is skipped. You can also just ask Ami in chat ("have villagers check the overnight log every weekday at 9").</div>
+    a listening session wakes at once; a closed one is woken by its app where you switched that on (Connect), else it gets it
+    at its next turn. A session woken in the background can read and post in Roostry, and run only the commands its folder's
+    own settings allow without asking (a task that runs a script needs an allow rule for it there). As often as every
+    minute. If the last one is still unread, that run is skipped (Run now wakes the agent for it again). You can also just ask Ami in chat ("have villagers check the overnight log every weekday at 9").</div>
   <div class="addrow" style="flex-wrap:wrap;margin-top:14px"><select id="sc-agent" aria-label="Agent"></select>
     <input type="text" id="sc-when" style="flex:0 1 230px" placeholder="every 30m · daily 09:00 · at 17:45" aria-label="When">
     <input type="text" id="sc-what" style="flex:2 1 300px" placeholder="What to do" aria-label="What to do">

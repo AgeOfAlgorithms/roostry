@@ -213,6 +213,9 @@ code, out = hook(B, 'prompt')
 check('... once', out == '', out)
 code, out = hook(B, 'stop')
 check('Stop asks for a listener when none runs', '"block"' in out and 'hub.py listen' in out, out)
+bgout = subprocess.run([PY, HOOK, 'stop'], env=dict(BASE, HUB_HOOK_TEST='1', ROOSTRY_NO_REWAKE='1'), capture_output=True,
+                       text=True, input=json.dumps({'session_id': B, 'cwd': ROOT}), timeout=30).stdout
+check('... but not in a turn Roostry resumed in the background (it ends with the turn)', 'listen' not in bgout, bgout)
 code, out = hook(B, 'stop', {'stop_hook_active': True})
 check('... but never twice in a row', out == '', out)
 code, out = hook(B, 'stop')

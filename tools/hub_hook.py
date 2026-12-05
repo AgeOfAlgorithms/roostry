@@ -135,21 +135,23 @@ def main():
                 '`python tools/hub.py say <room> "..."` where an answer is due; the user\'s message below comes '
                 'first):\n%s' % (NOTE, lines(items)))
     if event == 'stop' and not data.get('stop_hook_active') and (interactive(sid) or os.environ.get('HUB_HOOK_TEST')):
-        todo = missing(st, '').strip()                             # (by now it knows what it works on)
-        if st.get('draw'):                                         # (the self-portrait: asked once, with the rest)
+        bg = os.environ.get('ROOSTRY_NO_REWAKE') == '1'          # (a turn Roostry resumed in the background: it
+        #  ends with its turn and may only read and post in Roostry, so no listener, name or picture - seen in wake #42)
+        todo = '' if bg else missing(st, '').strip()               # (by now it knows what it works on)
+        if st.get('draw') and not bg:                                         # (the self-portrait: asked once, with the rest)
             todo = (todo + ' Also draw' if todo else 'Draw') + (
                 ' this session its profile picture for Roostry, a self-portrait: a small SVG (viewBox 0 0 64 64, '
                 'plain shapes and gradients only, no text) that shows what it is and does. Write it to a file in your '
                 'scratchpad and run `python tools/hub.py avatar <file.svg>` (`python tools/hub.py avatar --help` has '
                 'the rules). Keep it small; do not spend long on it.')
-        if not st['listening'] and st.get('auto_listen', True):   # (an armed folder's rewake hook connects within
+        if not bg and not st['listening'] and st.get('auto_listen', True):   # (an armed folder's rewake hook connects within
                                                                #  the wait below; a session started before its folder
                                                                #  got that hook may not have it, and is still asked)
             time.sleep(2.5)                                    # (a listener just started, or reconnecting after the
             again = turn.ask({'op': 'chat.state', 'agent': agent, 'label': label}, timeout=1.0)   # hub restarted)
             if again and again.get('listening'):
                 st['listening'] = True
-        if not st['listening'] and st.get('auto_listen', True):
+        if not bg and not st['listening'] and st.get('auto_listen', True):
             todo = (todo + ' Also start' if todo else 'Start') + (' `python tools/hub.py listen` as a background command '
                     '(run_in_background), so a ping from another session or the user wakes this session.')
         if items:
