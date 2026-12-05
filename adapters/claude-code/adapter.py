@@ -65,8 +65,12 @@ def resume_line():
     c = hub_cmd()
     return ('Roostry woke this session in the background: new messages wait for you in Roostry. Read them with '
             'exactly `%s inbox` and answer where an answer is due with exactly `%s say <room> "..."` (or `%s dm '
-            '<name> "..."`). Nobody is watching this turn: only those commands are allowed without approval, so do not '
-            'start other work; say in the room what you would do, and stop.' % (c, c, c))
+            '<name> "..."`). Nobody is watching this turn, so nothing can be approved: do what the messages ask using only '
+            'commands the settings of this folder already allow without approval (a scheduled task names them), in the '
+            'foreground with a timeout long enough for them (up to 10 minutes; a background command ends with this '
+            'turn). Do not try anything that would need approval; say in the room what you would have done instead. '
+            'Then report in the room and stop.' % (c, c, c))   # (it said "do not start other work" before, so a
+    #  scheduled task whose commands the folder allows still did nothing - Ami, wake #43)
 
 
 def allowed_rules():

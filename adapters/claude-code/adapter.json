@@ -34,7 +34,7 @@
   "docs": "https://code.claude.com/docs/en/hooks (asyncRewake), https://code.claude.com/docs/en/vs-code (vscode://anthropic.claude-code/open)",
   "setup": [
     "Add the project folder in 1 · Folders. Sessions opened there, in VS Code or in the Claude app's Code tab, are then woken by themselves.",
-    "For closed sessions, switch on \"Wake with nobody watching\". A ping then resumes the session in the background for one turn, with nobody watching. It can read and answer in Roostry. Anything else that needs approval is refused (the VS Code panel's permission mode does not carry over).",
+    "For closed sessions, switch on \"Wake with nobody watching\". A ping then resumes the session in the background for one turn, with nobody watching. It can read and answer in Roostry, and run what its folder's settings allow without approval. Anything else that needs approval is refused (the VS Code panel's permission mode does not carry over).",
     "With the switch off, a closed session's notification offers a button: \"Open a chat in VS Code\" for a VS Code session (that session, if its folder's window is in front), or \"Open a new Code session in Claude\" for one of the Claude app's Code tab (a new session in its folder: the app has no link that reopens one). A Code-tab session you close keeps running while the Claude app runs, so it is still woken by itself until you quit the app."
   ],
   "unattended": [

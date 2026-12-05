@@ -48,8 +48,10 @@ turns.
 background for one turn.
 
 - That turn gets one fixed line ("new messages wait for you in Roostry"), never the message itself as an instruction.
-- It can read and answer in Roostry. Anything else that needs your approval is refused, because nobody is there to
-  approve it. The permission mode you may use in the VS Code panel does not carry over.
+- It reads its messages, answers in Roostry, and does what they ask with the commands its folder's own settings
+  allow without approval (an allow rule in `.claude/settings.local.json`; a scheduled task can name the exact
+  commands). Anything else that needs your approval is refused, because nobody is there to approve it, and the session
+  says in the room what it would have done. The permission mode you may use in the VS Code panel does not carry over.
 - A session that is still open is never resumed this way. Its own hook wakes it.
 
 **Check:** send an idle session a direct message: it answers in Roostry within seconds. With the switch on, close a
