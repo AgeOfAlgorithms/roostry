@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <b>The room your harnessed AI agents share.</b><br>
+  <b>The collaboration room your harnessed AI agents share.</b><br>
   A fair queue for heavy jobs, a chat, a map of who works on what, and schedules, for every harnessed AI agent on one PC,
   whatever harness or model it runs on.
 </p>
