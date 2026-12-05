@@ -308,12 +308,8 @@ ov = json.loads(body)
 check('the overview has sessions, connections, links and notices', ov['orchestrator'] == 'Ami' and ov['conns']
       and len(ov['notices']) == 2 and any('hub' in x['projects'] for x in ov['sessions'])
       and any(l['a'] == 'hub' and l['w'] for l in ov['links']), str(ov)[:400])
-t0 = time.time()
-if os.path.isdir(MODS):                                                 # (only where that repo is next to this one)
-    while time.time() - t0 < 60 and not json.loads(http('/api/overview')[1])['registry']:
-        time.sleep(2)
-    check('the Teardown extra (registry namespaces in the mods\' Lua) is listed apart',
-          json.loads(http('/api/overview')[1])['registry'], '')
+check('nothing project-specific in it (the registry-namespace extra is gone; the user, 2026-12-04)',
+      'registry' not in ov, list(ov))
 mcp = subprocess.Popen([PY, os.path.join(ROOT, 'hub', 'mcp_server.py')], env=dict(BASE, HUB_AGENT='gemini'),
                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 r = rpc(9, 'tools/call', {'name': 'hub_who', 'arguments': {'me': 'gemini-highlight-shorts'}})

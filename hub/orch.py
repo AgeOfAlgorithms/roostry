@@ -14,8 +14,7 @@ kept as an edge table (`edges`) in the hub's SQLite file. From it, with no knowl
 - change notices: `hub.py changed <path, area or name> "<what>"` goes to the sessions that read those files; a
   session that is closed, or not there yet, is shown the notice when it next talks to the hub
 
-One optional, project-specific extra feeds the same picture: the registry namespaces in Teardown mods' Lua
-(`extract_lua_registry`), marked as such. The skills index and the orchestrator role are here too.
+The skills index and the orchestrator role are here too.
 The orchestrator itself is a Claude Code session (hub/ORCHESTRATOR.md is its brief); this file decides nothing.
 """
 import glob
@@ -29,9 +28,6 @@ from aiohttp import web
 
 CLAUDE_HOME = os.environ.get('HUB_CLAUDE_HOME') or os.path.join(os.path.expanduser('~'), '.claude')   # (Claude Code's sessions, transcripts, skills)
 
-REG = re.compile(r'\b(Set|Get|Has|Clear|List)(String|Int|Float|Bool|Key|Keys|Tag)?\s*\(\s*["\']([A-Za-z_]\w*)\.([\w.\-]*)')
-BUILTIN = {'savegame', 'game', 'options', 'level', 'hud', 'mods', 'promo', 'debug', 'temp', 'tool', 'tools', 'string',
-           'table', 'math', 'os', 'io'}
 WORD = re.compile(r'[a-z0-9]{3,}')
 PATHISH = re.compile(r'''(?:[A-Za-z]:[\\/]|\.{0,2}[\\/])?[\w.\-()\\/ ]*[\w\-()]\.(?:py|lua|md|json|xml|html|js|ts|tsx|rs|toml|ya?ml|txt|ps1|sh|css|ini|cfg|vox|c|h|cpp|go|java|cs)\b''')
 SKIP_PARTS = ('/appdata/local/temp/', '/tmp/', '/.claude/', '/node_modules/', '/.git/', '/__pycache__/', '/scratchpad/')
@@ -69,7 +65,6 @@ MODEL = re.compile(rb'"model":"([^"]{1,80})"')
 class Orch:
     def __init__(self, hub, root, data, log):
         self.hub, self.db, self.root, self.data, self.log = hub, hub.db, root, data, log
-        self.registry = {'at': 0, 'ns': {}, 'files': 0}
         self.skills = []
         self.pending = []                     # (agent, rel, dst, ts) found by the tailer, stored by tick()
         self.pos = {}                         # session id -> (transcript path, offset)
@@ -272,7 +267,6 @@ class Orch:
         while True:
             try:
                 self.skills = self.scan_skills()
-                self.registry = self.extract_lua_registry()
             except Exception as e:
                 self.log('orch scan:', repr(e))
             time.sleep(300)
@@ -341,41 +335,6 @@ class Orch:
             if boss and boss not in known:
                 chat.ping(boss, mid, 'event')
             self.db.commit()
-
-    # -- the optional, project-specific extractor ----------------------------------------------------------------
-    def extract_lua_registry(self):
-        """Teardown mods talk through registry keys: who writes `name.*` and who reads it, from the Lua.
-        Only for this repo's mods; everything else in this file knows nothing about any project."""
-        ns, files, base = {}, 0, self.cfg().get('primary') or ''
-        for d in (sorted(os.listdir(base)) if base and os.path.isdir(base) else []):
-            for path in glob.glob(os.path.join(base, d, 'mods', '**', '*.lua'), recursive=True):
-                if '(TEST)' in path or os.path.getsize(path) > 2_000_000:
-                    continue
-                try:
-                    text = open(path, encoding='utf-8', errors='replace').read()
-                except OSError:
-                    continue
-                files += 1
-                for m in REG.finditer(text):
-                    space = m.group(3)
-                    if space.lower() in BUILTIN:
-                        continue
-                    e = ns.setdefault(space, {'writers': {}, 'readers': {}, 'keys': {}})
-                    side = 'writers' if m.group(1) in ('Set', 'Clear') else 'readers'
-                    e[side][d] = e[side].get(d, 0) + 1
-                    key = (space + '.' + m.group(4)).rstrip('.')
-                    e['keys'][key] = e['keys'].get(key, 0) + 1
-        out = {}
-        for space, e in ns.items():
-            everyone = set(e['writers']) | set(e['readers'])
-            if len(everyone) < 2 or not e['writers']:
-                continue
-            named = [p for p in e['writers'] if space.lower() in p.lower() or p.lower() in space.lower()]
-            owner = named[0] if named else max(e['writers'], key=e['writers'].get)
-            out[space] = {'owner': owner, 'readers': sorted(p for p in everyone if p != owner),
-                          'keys': [k for k, _ in sorted(e['keys'].items(), key=lambda x: -x[1])[:12]],
-                          'nkeys': len(e['keys'])}
-        return {'at': time.time(), 'ns': out, 'files': files}
 
     def scan_skills(self):
         out = []
@@ -544,15 +503,6 @@ class Orch:
         elif target.lower() in areas:                              # an area: whoever touches its files
             label = areas[target.lower()]
             who, source = self.touchers(area=label), 'area'
-        if not source or (not who and not p):                      # a registry namespace (the Lua extractor)
-            ns = target.strip('.*').split('.')[0]
-            entry = next((v for k, v in self.registry['ns'].items() if k.lower() == ns.lower()), None)
-            if entry:
-                concerned = {x.lower() for x in [entry['owner']] + entry['readers']}
-                for agent in set(g['works']) | {a for (a,) in self.db.execute('SELECT agent FROM agents')}:
-                    if {x.lower() for x in self.projects_of(agent)} & concerned:
-                        who[agent] = who.get(agent, 0) + 1
-                label, source = ns, 'registry'
         who.pop(me, None)
         who.pop('user', None)
         names = self.hub.names()
@@ -560,11 +510,10 @@ class Orch:
         connected = {a for (a,) in self.db.execute('SELECT agent FROM agents')}
         now_ping = [a for a in who if a in connected and (test or a[:8] in names or a.startswith('ext:'))]
         later = [a for a in who if a not in now_ping]
-        room = ('api-' if source == 'registry' else 'area-') + re.sub(r'[^a-z0-9_.\-]', '-', label.lower())
+        room = 'area-' + re.sub(r'[^a-z0-9_.\-]', '-', label.lower())
         r = chat.room(room)
         if not r:
-            chat.new_room('system', room, 'Changes to %s%s' % (label, '.* (a registry namespace)' if source == 'registry'
-                                                               else ' - for the sessions that use it'), [])
+            chat.new_room('system', room, 'Changes to %s - for the sessions that use it' % label, [])
             r = chat.room(room)
         for a in [me] + now_ping:
             chat.join(r['id'], a)
@@ -649,8 +598,6 @@ class Orch:
                                       sorted(d['readers'].items(), key=lambda x: -x[1])],
                           'nfiles': len(d['files']),
                           'files': [f for f, _ in sorted(d['files'].items(), key=lambda x: -x[1])[:8]]})
-        registry = [{'area': k + '.*', 'owner': v['owner'], 'readers': v['readers'], 'nkeys': v['nkeys'],
-                     'keys': v['keys']} for k, v in sorted(self.registry['ns'].items())]
         links = []
         for agent, areas in g['sess_area'].items():
             if agent not in ids:
@@ -665,7 +612,7 @@ class Orch:
                     'later': [self.name(a) for a in json.loads(ag or '[]')]} for ns, text, by, ts, room, ag in
                    self.db.execute('SELECT ns, text, by, ts, room, agents FROM notices ORDER BY id DESC LIMIT 20')]
         nedges = self.db.execute('SELECT COUNT(*) FROM edges').fetchone()[0]
-        return {'sessions': sessions, 'conns': conns, 'registry': registry, 'links': links, 'talks': talks,
+        return {'sessions': sessions, 'conns': conns, 'links': links, 'talks': talks,
                 'notices': notices, 'overlaps': [{'file': o['file'], 'agents': [self.name(a) for a in o['agents']]}
                                                  for o in g['overlaps']],
                 'orchestrator': chat.handle(boss) if boss else None, 'skills': len(self.skills), 'edges': nedges,
@@ -692,10 +639,6 @@ class Orch:
             L.append('OVERLAPS (the same file written by two sessions within a day)')
             for x in o['overlaps']:
                 L.append('  %s: %s' % (x['file'], ', '.join(x['agents'])))
-        if o['registry']:
-            L.append('REGISTRY NAMESPACES (a Teardown-only extra, from the mods\' Lua)')
-            for d in o['registry']:
-                L.append('  %s  published by %s; read by %s' % (d['area'], d['owner'], ', '.join(d['readers']) or '-'))
         L.append('ROOMS')
         for r in self.hub.chat.rooms_for('user', True):
             if r['kind'] == 'room':
@@ -746,9 +689,7 @@ class Orch:
             o, q = self.overview(), str(msg.get('q') or '').lower()
             await reply({'conns': [d for d in o['conns'] if not q or q in d['area'].lower()
                                    or any(q in r['name'].lower() for r in d['readers'])
-                                   or any(q in w.lower() for w in d['writers'])],
-                         'registry': [d for d in o['registry'] if not q or q in d['area'].lower()
-                                      or q == d['owner'].lower() or q in d['readers']], 'edges': o['edges']})
+                                   or any(q in w.lower() for w in d['writers'])], 'edges': o['edges']})
         elif op == 'orch.about':
             await reply({'text': self.about(msg.get('q') or '')})
         elif op == 'orch.skills':

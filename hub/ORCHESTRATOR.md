@@ -72,6 +72,4 @@ or pass it to the session it is for. `hub.py orchestrate stop` (MCP: `hub_orches
   is not always affected by a change to it: say what changed, let the session judge.
 - **Blind spots**: Gemini's and other non-Claude agents' file activity (they appear through chat only); files
   touched only inside scripts a session ran; anything older than 30 days.
-- **One project-specific extra** (written for Teardown mods, empty elsewhere): registry namespaces read off the mods' Lua (the digest's last block). Useful for
-  the mods, meaningless elsewhere.
 - **Closed sessions** cannot be woken. A change notice for them waits and is shown when they are back.

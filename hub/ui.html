@@ -535,7 +535,6 @@
   <h2>Shared areas: written by one session, read by another</h2><div class="tablewrap" id="ov-deps"></div>
   <h2>Overlaps</h2><div class="tablewrap" id="ov-overlaps"></div>
   <h2>Change notices</h2><div class="tablewrap" id="ov-notices"></div>
-  <h2 id="ov-registry-h" hidden>Project extra: registry namespaces in Lua mods</h2><div class="tablewrap" id="ov-registry"></div>
 </div>
 <div id="view-schedules" hidden>
   <div class="empty">At the times you set, <span class="pipname" id="sc-pip">Ami</span> posts the task in #schedules and pings the agent:
@@ -943,10 +942,6 @@ async function loadOverview() {
     o.notices.map(n => h('tr', {}, h('td', {class: 'nowrap num'}, ago(n.ago)), h('td', {class: 'nowrap'}, h('code', {}, n.ns)),
       h('td', {class: 'nowrap'}, n.by), h('td', {class: 'job'}, n.text), h('td', {}, n.later.map(p => chip(p))))),
     'No change notices yet. A session posts one with: hub.py changed <file, folder or area> <what>.'));
-  $('ov-registry-h').hidden = !(o.registry && o.registry.length);     // (only where a project has them)
-  put('ov-registry', o.registry, () => !(o.registry && o.registry.length) ? [] : T(['Namespace', 'Published by', 'Read by', 'Keys'], o.registry.map(d => h('tr', {},
-      h('td', {class: 'nowrap'}, h('code', {}, d.area)), h('td', {class: 'nowrap'}, d.owner), h('td', {}, d.readers.map(r => chip(r))),
-      h('td', {class: 'num', title: d.keys.join('\n')}, d.nkeys))), 'None found.'));
 }
 setInterval(loadOverview, 3000);
 

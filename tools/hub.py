@@ -50,12 +50,12 @@ the orchestrator sets them from what the user asks for):
 Keeping each other in step (the hub watches which files every session reads and writes, and builds the
 connections from that):
     python tools/hub.py changed <what> <text ...>     I changed something others use. <what> is a file or folder
-                                                      path, an area (a project folder), or a registry namespace:
-                                                      the sessions that read those files are put in a room and
+                                                      path or an area (a project folder): the sessions that
+                                                      read those files are put in a room and
                                                       pinged; closed ones are shown it when they are back
     python tools/hub.py connections [name]            which areas one session writes and others read
     python tools/hub.py about <name>                  the graph around a session, an area or a file name
-    python tools/hub.py focus <one line> [--touches a,b]   what this session works on (projects, namespaces)
+    python tools/hub.py focus <one line> [--touches a,b]   what this session works on (projects, areas)
     python tools/hub.py skills [words ...]            skills that fit a task (name, what it is for, where it is)
     python tools/hub.py digest                        every session, the dependencies, rooms, notices, the queue
     python tools/hub.py orchestrate                   take the orchestrator role (prints the brief and the digest)
@@ -405,10 +405,7 @@ def main():
             print('%s: written by %s; read by %s  (%d files, e.g. %s)' % (
                 d['area'], ', '.join(d['writers']), ', '.join('%s x%d' % (x['name'], x['n']) for x in d['readers']),
                 d['nfiles'], ', '.join(f.rsplit('/', 1)[-1] for f in d['files'][:3])))
-        for d in r['registry']:
-            print('%s (registry keys in the mods\' Lua): published by %s; read by %s' % (
-                d['area'], d['owner'], ', '.join(d['readers']) or '-'))
-        if not r['conns'] and not r['registry']:
+        if not r['conns']:
             print('hub: no connections seen yet (%d edges in the graph)' % r['edges'])
     elif c == 'about' and len(a) >= 2:
         print(call({'op': 'orch.about', 'q': ' '.join(a[1:])}, timeout=10)['text'])

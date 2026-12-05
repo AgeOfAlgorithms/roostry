@@ -53,7 +53,7 @@ Environment: conda env `hub` (Python 3.12, aiohttp, psutil, pywebview). `tools/*
 `hub/data/config.json`: `folders` (joined folders), `file_roots` (folders the window may show images / documents
 from; default the user's own folder - the user chose it over Projects only, 2026-12-03 - plus joined folders on other
 drives; a picture an agent links from anywhere else is copied into the uploads), `ui` (theme, text size), `primary` (a folder whose subfolders are projects in their own right: their areas
-go by the subfolder's name; also where the Teardown registry extra looks), `legacy_lock` (the `.testlock` of old
+go by the subfolder's name), `legacy_lock` (the `.testlock` of old
 test runners), `auto_listen` (false: the Stop hook stops asking for a listener).
 Environment knobs: `TURN_PORT` / `TURN_DIR` / `TURN_TEST` (tests), `HUB_CLAUDE_HOME` (where Claude Code's sessions,
 transcripts and skills are; default `~/.claude`; the demo points it at an empty folder).
@@ -159,8 +159,6 @@ for a new one or go back to the placeholder.
   sessions once from the transcript's end), shown in its profile; the profile also sets `model` in its folder's
   `.claude/settings.local.json` (what new sessions there start with). A running session changes model only by
   `/model` in it. Agents outside Claude Code may say theirs (`hub.py model`, `hub_rename` `model`).
-- One project-specific extra, shown only where it finds something: registry namespaces read off Lua mods under
-  `primary` (written for Teardown mods, as an example of what a project can add).
 
 ## Waking (the user, 2026-12-03: "needs to work on all harnesses ... a modular solution")
 

@@ -365,11 +365,10 @@ class Chat:
                 "SELECT i.agent, MAX(i.msg) FROM inbox i JOIN messages m ON m.id=i.msg WHERE m.room=? AND m.ts>? AND "
                 "m.author!='user' AND i.why IN ('mention','dm') GROUP BY i.agent ORDER BY MAX(i.msg)",
                 (room_id, time.time() - self.STATUS_KEEP)).fetchall():
-            if agent in have or agent in ('user', BOSS) or not self.working(agent):
-                continue
-            who = [agent] + ([BOSS] if agent == boss else [])
-            if self.db.execute('SELECT 1 FROM messages WHERE room=? AND id>? AND author IN (%s)' % ','.join('?' * len(who)),
-                               [room_id, mid] + who).fetchone():
+            if agent in have or agent in ('user', BOSS, boss) or not self.working(agent):
+                continue                               # (not the orchestrator: an agent's reply to it does not make it
+            #  owe an answer, and it is nearly always at work - dots for 12 h on every DM it got a reply in; Ami, 19:43)
+            if self.db.execute('SELECT 1 FROM messages WHERE room=? AND id>? AND author=?', (room_id, mid, agent)).fetchone():
                 continue
             out.append({'name': self.handle(agent), 'state': 'working', 'msg': mid, 'listening': bool(self.listeners.get(agent)),
                         'note': self.working_note(agent)[1], 'also': True, 'passed': True, 'open': True})
