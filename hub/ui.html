@@ -96,7 +96,7 @@
   .setcard { background: var(--panel); border-radius: 10px; padding: 16px 18px; margin-bottom: 12px; max-width: 720px; }
   .setcard h3 { margin: 0 0 4px; font-size: calc(15px * var(--fs, 1)); }
   .setcard p { margin: 0 0 12px; color: var(--dim); font-size: calc(13px * var(--fs, 1)); }
-  .setcard input[type=range] { width: 260px; accent-color: var(--acc); vertical-align: middle; }
+  .setcard input[type=range] { width: 260px; vertical-align: middle; }
   .sample { margin-top: 12px; padding: 10px 12px; background: var(--bg); border-radius: 8px; }
   * { box-sizing: border-box; }
   /* a value picked from the browser's list of earlier entries keeps the theme's colours (not the browser's white) */
@@ -111,7 +111,7 @@
   ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
   ::-webkit-scrollbar-thumb { background-color: var(--scroll); border-radius: 8px; border: 3px solid transparent; background-clip: padding-box; }
   *:hover::-webkit-scrollbar-thumb { background-color: var(--scroll2); }
-  ::-webkit-scrollbar-thumb:hover { background-color: #56607a; border-width: 2px; }
+  ::-webkit-scrollbar-thumb:hover { background-color: var(--dim); border-width: 2px; }
   ::-webkit-scrollbar-thumb:active { background-color: var(--acc); }
   html, body { margin: 0; background: var(--bg); color: var(--fg); font: calc(14px * var(--fs, 1))/1.45 "Segoe UI", system-ui, sans-serif; }
   body { padding: 16px 18px 24px; min-width: 0; }
@@ -175,9 +175,37 @@
   .ico.img { background: none; object-fit: contain; }
   .ico.other { background: #3a4150; color: #c9cfda; }
 
-  button { font: inherit; color: var(--fg); background: var(--panel2); border: 0; border-radius: 6px;
-           padding: 4px 10px; cursor: pointer; }
+  /* ---- controls: every button, box and field takes its colours from the theme and its size from here ---- */
+  button { font: inherit; font-size: calc(13px * var(--fs, 1)); line-height: 1.35; color: var(--fg); background: var(--panel2);
+           border: 0; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
   button:hover { background: var(--hover); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.go { background: var(--acc); color: var(--on-acc); font-weight: 600; }             /* (the one main action) */
+  button.go:hover, .composer button:hover { filter: brightness(1.1); }
+  button.go.danger { background: var(--bad); color: #fff; }
+  .roomrow, .linkish, .theme, .tab, .nav button { font-size: inherit; }                    /* (buttons that are rows, links, tabs) */
+  input[type=checkbox], input[type=radio] { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; margin: 0 2px 0 0;
+    flex: none; vertical-align: -3px; border: 1.5px solid var(--dim); border-radius: 4px; background: var(--bg); cursor: pointer;
+    display: inline-grid; place-content: center; transition: background .12s, border-color .12s; }
+  input[type=radio] { border-radius: 50%; }
+  input[type=checkbox]:hover, input[type=radio]:hover { border-color: var(--acc); }
+  input[type=checkbox]:checked, input[type=radio]:checked { background: var(--acc); border-color: var(--acc); }
+  input[type=checkbox]:checked::after { content: ''; width: 4px; height: 8px; margin-top: -2px; border: solid var(--on-acc);
+    border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  input[type=radio]:checked::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--on-acc); }
+  input[type=checkbox]:focus-visible, input[type=radio]:focus-visible, input[type=range]:focus-visible {
+    outline: 2px solid var(--acc); outline-offset: 2px; }
+  input[type=checkbox]:disabled, input[type=radio]:disabled { opacity: .5; cursor: default; }
+  input[type=checkbox].toggle { width: 30px; height: 17px; border-radius: 9px; border: 0; background: var(--held);   /* (a switch) */
+    place-content: center start; padding: 0 2px; vertical-align: -4px; }
+  input[type=checkbox].toggle::after, input[type=checkbox].toggle:checked::after { content: ''; width: 13px; height: 13px; margin: 0;
+    border: 0; border-radius: 50%; background: var(--on-acc); transform: none; transition: transform .12s; }
+  input[type=checkbox].toggle:not(:checked)::after { background: var(--panel); }
+  input[type=checkbox].toggle:checked { background: var(--acc); }
+  input[type=checkbox].toggle:checked::after { transform: translateX(13px); }
+  input[type=range] { accent-color: var(--acc); }
+  input[type=text]:focus, textarea:focus, select:focus { outline: none; border-color: var(--acc); }
+  ::placeholder { color: var(--dim); opacity: .75; }
   button:focus-visible, .tab:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
   button.x { color: var(--dim); font-size: calc(12px * var(--fs, 1)); }
   button.x:hover { color: var(--bad); }
@@ -221,10 +249,9 @@
             font-size: calc(12px * var(--fs, 1)); border-bottom: 1px solid var(--line); }
   .snip pre { margin: 0; padding: 10px 12px; overflow-x: auto; font: calc(12.5px * var(--fs, 1))/1.5 Consolas, monospace; white-space: pre; }
   .addrow { display: flex; gap: 8px; }
-  .addrow input { flex: 1; min-width: 0; background: var(--panel); color: var(--fg); border: 1px solid var(--line);
+  .addrow input[type=text] { flex: 1; min-width: 0; background: var(--panel); color: var(--fg); border: 1px solid var(--line);
                   border-radius: 8px; padding: 8px 10px; font: calc(13px * var(--fs, 1)) Consolas, monospace; }
-  .addrow input:focus { outline: none; border-color: var(--acc); }
-  .addrow .go { background: var(--acc); color: var(--on-acc); padding: 8px 16px; font-weight: 600; white-space: nowrap; }
+  .addrow .go { padding: 8px 16px; white-space: nowrap; }
   .empty code { background: var(--bg); border-radius: 4px; padding: 1px 5px; font: calc(12.5px * var(--fs, 1)) Consolas, monospace; }
   /* ---- navigation and chat ---- */
   .nav { display: flex; gap: 4px; margin: -16px -18px 4px; padding: 12px 18px 10px; align-items: center;   /* (frozen: it stays */
@@ -358,9 +385,14 @@
   .member:hover .kick { display: inline-block; } .member .kick:hover { color: var(--bad); background: var(--panel); }
   .member.boss { color: var(--pip); box-shadow: inset 0 0 0 1px var(--pip); font-weight: 600; }
   .pipname { color: var(--pip); font-weight: 650; }
-  select { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
-           font: inherit; font-size: calc(13px * var(--fs, 1)); }
-  select:focus { outline: none; border-color: var(--acc); }
+  select { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 28px 7px 10px;
+           font: inherit; font-size: calc(13px * var(--fs, 1)); appearance: none; -webkit-appearance: none; cursor: pointer;
+           background-image: linear-gradient(45deg, transparent 50%, var(--dim) 50%), linear-gradient(135deg, var(--dim) 50%, transparent 50%);
+           background-position: right 14px top 52%, right 9px top 52%; background-size: 5px 5px; background-repeat: no-repeat; }
+  select option { background: var(--panel); color: var(--fg); }
+  .addrow select { flex: none; }
+  a { color: var(--acc); } a:not([href]) { cursor: pointer; }
+  dialog select { background-color: var(--bg); }
   tr.paused td { opacity: .55; }
   [hidden] { display: none !important; }
   .fixedtext { margin-top: 4px; line-height: 1.45; }
@@ -424,14 +456,14 @@
                        border-radius: 8px; padding: 8px 10px; font: inherit; max-height: 180px; min-height: 38px; }
   .composer textarea:focus { outline: none; border-color: var(--acc); }
   .composer button { background: var(--acc); color: var(--on-acc); padding: 8px 16px; font-weight: 600; }
-  .composer button:hover { background: #3f7af0; }
+  .composer .clip:hover { filter: none; }
   .pop { position: absolute; left: 12px; bottom: 100%; background: var(--panel2); border: 1px solid var(--line);
          border-radius: 8px; min-width: 300px; max-width: 520px; max-height: 260px; overflow-y: auto; padding: 4px;
          box-shadow: 0 8px 24px rgba(0,0,0,.4); z-index: 5; }
   .pop div { padding: 5px 8px; border-radius: 6px; cursor: pointer; display: flex; gap: 10px; white-space: nowrap; }
   .pop div.on { background: var(--acc); color: var(--on-acc); }
   .pop .nt { color: var(--dim); overflow: hidden; text-overflow: ellipsis; font-size: calc(12px * var(--fs, 1)); align-self: center; }
-  .pop div.on .nt { color: #dfe9ff; }
+  .pop div.on .nt { color: var(--on-acc); opacity: .8; }
   .pop div.outside:not(.on) > span:first-child { opacity: .6; }
   .hint { color: var(--dim); font-size: calc(11px * var(--fs, 1)); padding: 0 14px 8px; }
   dialog { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px;
@@ -439,8 +471,8 @@
   dialog::backdrop { background: rgba(0,0,0,.55); }
   dialog label { display: block; font-size: calc(12px * var(--fs, 1)); color: var(--dim); margin: 10px 0 4px; }
   dialog input[type=text] { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--line);
-                            border-radius: 6px; padding: 7px 9px; font: inherit; }
-  dialog textarea { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 6px;
+                            border-radius: 8px; padding: 7px 9px; font: inherit; }
+  dialog textarea { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px;
                     padding: 7px 9px; font: inherit; resize: vertical; min-height: 64px; max-height: 180px; overflow-y: auto; }
   dialog textarea:focus, dialog input[type=text]:focus { outline: none; border-color: var(--acc); }
   dialog .pick { max-height: 180px; overflow-y: auto; background: var(--bg); border-radius: 6px; padding: 6px 8px; }
@@ -451,9 +483,8 @@
                      border-radius: 6px; padding: 7px 9px; font: 600 calc(14px * var(--fs, 1)) Consolas, monospace; color: var(--fg); }
   dialog .official .tag { font: calc(10px * var(--fs, 1)) "Segoe UI", sans-serif; margin-left: auto; }
   dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-  dialog .go { background: var(--acc); color: var(--on-acc); }
   .search { width: calc(100% - 16px); margin: 2px 8px 6px; background: var(--bg); color: var(--fg);
-            border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; }
+            border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; }
   @media (max-width: 720px) { #view-chat { grid-template-columns: 1fr; height: auto; } .side { max-height: 200px; }
                               .main { height: 70vh; } }
 </style>
@@ -596,7 +627,7 @@
 <dialog id="askdlg" style="width:min(420px,92vw)">
   <div style="font-weight:650;font-size:calc(15px * var(--fs, 1))" id="ask-title"></div>
   <div class="dim" style="margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere" id="ask-text"></div>
-  <div class="row"><button id="ask-no">Cancel</button><button class="go" id="ask-ok" style="background:var(--bad);color:#fff">OK</button></div>
+  <div class="row"><button id="ask-no">Cancel</button><button class="go danger" id="ask-ok">OK</button></div>
 </dialog>
 <dialog id="invitedlg">
   <div style="font-weight:650;font-size:calc(15px * var(--fs, 1))" id="iv-title"></div>
@@ -1262,14 +1293,14 @@ async function loadConnect() {
           a.old_entry ? h('div', {class: 'dim', style: 'white-space:normal', title: 'Older Roostry versions named the entry "' + a.old_entry + '". Update moves it to "' + (c.entry_name || 'roostry') + '"; restart the program afterwards.'}, 'under its old name "' + a.old_entry + '": press Update') : null),
         h('td', {style: 'min-width:220px;max-width:340px;white-space:normal'}, a.soon ? '' : a.wake || ''),
         h('td', {}, inp),
-        h('td', {}, a.found && (!a.soon || a.agent) ? h('button', {class: a.agent ? 'x' : 'go', style: a.agent ? '' : 'background:var(--acc);color:var(--on-acc)', onclick: async () => {
+        h('td', {}, a.found && (!a.soon || a.agent) ? h('button', {class: a.agent ? 'x' : 'go', onclick: async () => {
           const r = await post('/api/connect/install', {app: a.id, name: inp.value.trim()});
           $('fd-msg').textContent = r.ok ? '' : r.error; if (!r.ok) alert(r.error); loadConnect(); }}, a.agent ? 'Update' : 'Connect') : null)); }))));
   $('cn-wake').replaceChildren(h('table', {}, h('thead', {}, h('tr', {}, ['Program', 'When pinged', 'Wake with nobody watching', 'Setup'].map(x => h('th', {}, x)))),
     h('tbody', {}, (c.adapters || []).map(a => {
       let sw = h('span', {class: 'dim'}, 'not needed');
       if (a.unattended) {
-        const box = h('input', {type: 'checkbox', 'aria-label': 'Wake ' + a.title + ' with nobody watching'});
+        const box = h('input', {type: 'checkbox', class: 'toggle', 'aria-label': 'Wake ' + a.title + ' with nobody watching'});
         box.checked = a.unattended.on;
         box.onchange = async () => { box.disabled = true; const r = await post('/api/connect/wake', {harness: a.harness, on: box.checked});
           if (!r.ok) alert(r.error || 'not changed'); loadConnect(); };
