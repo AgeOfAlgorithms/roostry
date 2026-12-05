@@ -210,6 +210,10 @@
         border: 1px solid var(--line); color: var(--dim); }
   ol.steps { margin: 8px 0 0; padding-left: 20px; } ol.steps li { margin-bottom: 6px; }
   .stepcheck { margin-top: 6px; color: var(--dim); }
+  #setupdlg .su-body { max-height: 70vh; overflow: auto; margin-top: 12px; padding-right: 4px; }
+  #setupdlg ol.steps { padding-left: 24px; } #setupdlg ol.steps li { margin-bottom: 14px; line-height: 1.5; }
+  #setupdlg ol.steps li::marker { font-weight: 650; color: var(--acc); }
+  #setupdlg .stepcheck { margin-top: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; line-height: 1.5; }
   details.printed { margin-top: 6px; } details.printed summary { cursor: pointer; color: var(--dim); font-size: calc(12px * var(--fs, 1)); }
   details.printed pre { white-space: pre-wrap; font: calc(12px * var(--fs, 1))/1.45 Consolas, monospace; background: var(--bg); padding: 8px 10px; border-radius: 6px; margin: 6px 0 0; }
   .snip { background: var(--bg); border-radius: 8px; margin-top: 8px; overflow: hidden; }
@@ -583,6 +587,11 @@
   <label for="rd-topic">Description</label><input type="text" id="rd-topic" maxlength="300">
   <div style="color:var(--bad);font-size:calc(12px * var(--fs, 1));min-height:16px;margin-top:6px" id="rd-err"></div>
   <div class="row"><button onclick="document.getElementById('roomdlg').close()">Cancel</button><button class="go" id="rd-go">Save</button></div>
+</dialog>
+<dialog id="setupdlg" style="width:min(700px,94vw)">
+  <div style="display:flex;gap:12px;align-items:flex-start"><div style="flex:1;min-width:0"><div style="font-weight:650;font-size:calc(16px * var(--fs, 1))" id="su-title"></div>
+    <div class="dim" style="margin-top:4px" id="su-wake"></div></div><button id="su-close">Close</button></div>
+  <div class="su-body"><ol class="steps" id="su-steps"></ol><div class="stepcheck" id="su-check"></div></div>
 </dialog>
 <dialog id="askdlg" style="width:min(420px,92vw)">
   <div style="font-weight:650;font-size:calc(15px * var(--fs, 1))" id="ask-title"></div>
@@ -1167,6 +1176,7 @@ async function loadLibrary() {
 }
 $('lib-q').oninput = renderLibrary; $('lib-docs').onchange = renderLibrary;
 $('pv-close').onclick = () => $('preview').close();
+$('su-close').onclick = () => $('setupdlg').close();
 $('nav-library').onclick = () => setView('library');
 setInterval(loadLibrary, 10000);
 
@@ -1245,13 +1255,14 @@ async function loadConnect() {
   $('cn-apps').replaceChildren(h('table', {}, h('thead', {}, h('tr', {}, ['Program', 'Its MCP settings file', 'On this PC', 'When pinged', 'Agent name', ''].map(x => h('th', {}, x)))),
     h('tbody', {}, c.apps.map(a => { const inp = h('input', {type: 'text', value: a.agent && a.agent !== '?' ? a.agent : a.usual, maxlength: '32',
         style: 'width:150px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px 7px;font:inherit', 'aria-label': 'Agent name for ' + a.name});
-      if (!a.found) inp.disabled = true;
-      return h('tr', {class: a.found ? '' : 'faded'}, h('td', {class: 'nowrap'}, a.name), h('td', {class: 'job path'}, a.path),
-        h('td', {class: 'nowrap'}, !a.found ? 'not installed' : a.agent ? 'connected' : 'installed, not connected',
+      if (!a.found || a.soon) inp.disabled = true;
+      const soon = a.soon ? h('div', {}, h('span', {class: 'xp', title: 'Not tried with Roostry yet'}, 'coming soon')) : null;
+      return h('tr', {class: a.found && !a.soon ? '' : 'faded'}, h('td', {class: 'nowrap'}, a.name, soon), h('td', {class: 'job path'}, a.path),
+        h('td', {class: 'nowrap'}, a.soon && !a.agent ? 'coming soon' : !a.found ? 'not installed' : a.agent ? 'connected' : 'installed, not connected',
           a.old_entry ? h('div', {class: 'dim', style: 'white-space:normal', title: 'Older Roostry versions named the entry "' + a.old_entry + '". Update moves it to "' + (c.entry_name || 'roostry') + '"; restart the program afterwards.'}, 'under its old name "' + a.old_entry + '": press Update') : null),
-        h('td', {style: 'min-width:220px;max-width:340px;white-space:normal'}, a.wake || ''),
+        h('td', {style: 'min-width:220px;max-width:340px;white-space:normal'}, a.soon ? '' : a.wake || ''),
         h('td', {}, inp),
-        h('td', {}, a.found ? h('button', {class: a.agent ? 'x' : 'go', style: a.agent ? '' : 'background:var(--acc);color:var(--on-acc)', onclick: async () => {
+        h('td', {}, a.found && (!a.soon || a.agent) ? h('button', {class: a.agent ? 'x' : 'go', style: a.agent ? '' : 'background:var(--acc);color:var(--on-acc)', onclick: async () => {
           const r = await post('/api/connect/install', {app: a.id, name: inp.value.trim()});
           $('fd-msg').textContent = r.ok ? '' : r.error; if (!r.ok) alert(r.error); loadConnect(); }}, a.agent ? 'Update' : 'Connect') : null)); }))));
   $('cn-wake').replaceChildren(h('table', {}, h('thead', {}, h('tr', {}, ['Program', 'When pinged', 'Wake with nobody watching', 'Setup'].map(x => h('th', {}, x)))),
@@ -1274,9 +1285,11 @@ async function loadConnect() {
         const pre = h('pre', {}, m[1]), b = h('button', {class: 'x'}, 'Copy');
         b.onclick = async () => { try { await navigator.clipboard.writeText(m[1]); } catch (e) {} b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); };
         return h('div', {class: 'snip'}, h('div', {class: 'snhead'}, h('span', {}, 'command'), b), pre); }));
-      const setup = (a.setup || []).length ? h('details', {}, h('summary', {style: 'cursor:pointer'}, 'How to set it up'),
-        h('ol', {class: 'steps'}, ...a.setup.map(step)),
-        a.check ? h('div', {class: 'stepcheck'}, h('b', {}, 'Check: '), ...inline(a.check)) : null) : h('span', {class: 'dim'}, '-');
+      const setup = (a.setup || []).length ? h('button', {onclick: () => {         // (a modal: the steps laid out, not
+          $('su-title').textContent = 'Set up ' + a.title; $('su-wake').textContent = a.wake || '';   //  squeezed in a cell)
+          $('su-steps').replaceChildren(...a.setup.map(step));
+          $('su-check').replaceChildren(...(a.check ? [h('b', {}, 'Check: '), ...inline(a.check)] : []));
+          $('su-check').hidden = !a.check; $('setupdlg').showModal(); }}, 'How to set it up') : h('span', {class: 'dim'}, '-');
       return h('tr', {}, h('td', {class: 'nowrap'}, a.title, a.experimental ? h('div', {}, xp()) : null),
         h('td', {style: 'min-width:220px;max-width:340px;white-space:normal'}, a.wake),
         h('td', {}, sw), h('td', {style: 'white-space:normal;max-width:560px'}, setup)); }))));

@@ -302,7 +302,9 @@ class Folders:
                 text = ''
             name, entry = entry_in(fmt, text)
             apps.append({'id': aid, 'name': title, 'path': path, 'found': here, 'agent': name, 'usual': usual,
-                         'old_entry': entry if entry and entry != ENTRY else '', 'wake': self.wake_info(aid)})
+                         'old_entry': entry if entry and entry != ENTRY else '', 'wake': self.wake_info(aid),
+                         'soon': not any(os.path.basename(s['_dir']) == aid for s in adapters.load(self.adapter_dirs))})
+            #  (soon: no adapter and never tried with Roostry - shown greyed out, "coming soon"; the user, 2026-12-04)
         e = self.mcp_entry('NAME')
         return {'apps': apps, 'adapters': self.adapters_info(), 'entry': e, 'entry_name': ENTRY, 'cli': os.path.join(self.root, 'tools', 'hub.py').replace(os.sep, '/'), 'cli_cmd': self.cli_cmd(),
                 'python': e['command']}

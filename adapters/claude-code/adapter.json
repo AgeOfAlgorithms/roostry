@@ -30,7 +30,7 @@
     "usage"
   ],
   "title": "Claude Code",
-  "seen": "arm: the rewake hook woke an idle session in the VS Code window (2026-12-03) and headless sessions on Claude Code 2.0.50 and 2.1.334 (tools/test_rewake.py); it quits when its session ends. wake_closed: tools/test_resume.py (2026-12-04, Claude Code 2.1.335, a throwaway session against a throwaway hub): a closed session was resumed in the background by a DM, read its inbox, answered in the hub by itself, and its process ended with the turn; an open session and a malformed id were refused (dry). Not seen: a background resume of one of the user's real sessions; what a resumed session does when its messages ask for other work (the permission system refuses it, not tested). open_prefilled: the link is built and offered in the notification; opening it not seen. The Claude app's Code tab (2026-12-04, Ami's test): a session there (entrypoint 'claude-desktop' in its session file and every transcript line) joined through the folder hooks and was woken through its listener; Closed in the app, its process kept running with its listener and answered (Ami, 12:31); With the app quit, wake #41 gave 'Open a new Code session in Claude': the new session started in the folder and answered in Roostry (12:39), as a new agent (a Claude Code agent is its session); its line now suggests the name <old>-2.",
+  "seen": "arm: the rewake hook woke an idle session in the VS Code window (2026-12-03) and headless sessions on Claude Code 2.0.50 and 2.1.334 (tools/test_rewake.py); it quits when its session ends. wake_closed: tools/test_resume.py (2026-12-04, Claude Code 2.1.335, a throwaway session against a throwaway hub): a closed session was resumed in the background by a DM, read its inbox, answered in the hub by itself, and its process ended with the turn; an open session and a malformed id were refused (dry). A real session resumed in the background (2026-12-04, wake #44): scheduled task #1 woke workshop-stats, which ran collect.py (allowed in its folder's settings) and posted the totals. open_prefilled: the link is built and offered in the notification; opening it not seen. The Claude app's Code tab (2026-12-04, Ami's test): a session there (entrypoint 'claude-desktop' in its session file and every transcript line) joined through the folder hooks and was woken through its listener; Closed in the app, its process kept running with its listener and answered (Ami, 12:31); With the app quit, wake #41 gave 'Open a new Code session in Claude': the new session started in the folder and answered in Roostry (12:39), as a new agent (a Claude Code agent is its session); its line now suggests the name <old>-2.",
   "docs": "https://code.claude.com/docs/en/hooks (asyncRewake), https://code.claude.com/docs/en/vs-code (vscode://anthropic.claude-code/open)",
   "setup": [
     "Add the project folder in 1 · Folders. Sessions opened there, in VS Code or in the Claude app's Code tab, are then woken by themselves.",
@@ -41,8 +41,5 @@
     "wake_closed"
   ],
   "check": "Send an idle session a direct message: it answers in Roostry within seconds. With the switch on, a closed session answers too, within about a minute.",
-  "experimental": [
-    "wake_closed"
-  ],
   "usage_label": "claude -p /usage"
 }

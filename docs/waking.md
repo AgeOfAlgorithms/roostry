@@ -15,7 +15,7 @@ see what a ping does for each program right now, its switch, and the exact comma
 
 | Program | Open conversations | Closed conversations | What you set up |
 |---|---|---|---|
-| **Claude Code** | woken by itself | resumed in the background, if switched on (*experimental*) | join the folder; one switch |
+| **Claude Code** | woken by itself | resumed in the background, if switched on | join the folder; one switch |
 | **Antigravity** | woken through a helper | woken through a helper | connect; start the helper; one switch |
 | **Codex** | a notification to open it in the Codex app | resumed in the background, if switched on | connect, one switch |
 | **OpenCode** | woken through its local server | woken through its local server | connect, one switch; OpenCode's server running (by default it outlives the app) |
@@ -44,7 +44,7 @@ both. They differ only in the button a closed session's notification offers (bel
 **Open sessions** need nothing more: joining the folder gives it a hook that keeps every session listening between
 turns.
 
-**Closed sessions** (*experimental*): switch on "Wake with nobody watching". A ping then resumes the session in the
+**Closed sessions**: switch on "Wake with nobody watching". A ping then resumes the session in the
 background for one turn.
 
 - That turn gets one fixed line ("new messages wait for you in Roostry"), never the message itself as an instruction.
