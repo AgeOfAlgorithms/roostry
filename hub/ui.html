@@ -252,6 +252,12 @@
                   border-radius: 8px; padding: 7px 10px; font: calc(13px * var(--fs, 1)) Consolas, monospace; color-scheme: light; }
   :root[data-tone="dark"] .addrow input[type=datetime-local] { color-scheme: dark; }
   .addrow input[type=datetime-local]:focus { outline: none; border-color: var(--acc); }
+  /* the task of a schedule: a box as wide as the page that grows with its text, so all of it can be read while editing */
+  .addrow textarea { flex: 1 1 100%; min-width: 0; background: var(--panel); color: var(--fg); border: 1px solid var(--line);
+                     border-radius: 8px; padding: 8px 10px; font: calc(13px * var(--fs, 1))/1.5 Consolas, monospace; resize: none;
+                     min-height: 38px; max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; }
+  #sc-list td.job { width: 60%; white-space: pre-wrap; }       /* (the task gets the room: the other columns stack) */
+  #sc-list td.acts { white-space: normal; width: 1%; min-width: 150px; } #sc-list td.acts button { margin: 0 2px 4px 0; }
   .empty code { background: var(--bg); border-radius: 4px; padding: 1px 5px; font: calc(12.5px * var(--fs, 1)) Consolas, monospace; }
   /* ---- navigation and chat ---- */
   .nav { display: flex; gap: 4px; margin: -16px -18px 4px; padding: 12px 18px 10px; align-items: center;   /* (frozen: it stays */
@@ -546,8 +552,8 @@
     <select id="sc-kind" aria-label="How often"><option value="repeat">Repeating</option><option value="once">Once</option></select>
     <input type="text" id="sc-when" style="flex:0 1 230px" placeholder="every 30m · daily 09:00 · weekdays 18:30" aria-label="When">
     <input type="datetime-local" id="sc-at" style="flex:0 1 230px" aria-label="Date and time" hidden>
-    <input type="text" id="sc-what" style="flex:2 1 300px" placeholder="What to do" aria-label="What to do">
-    <button class="go" id="sc-add">Add</button><button id="sc-cancel" hidden>Cancel</button></div>
+    <span style="flex:1"></span><button class="go" id="sc-add">Add</button><button id="sc-cancel" hidden>Cancel</button>
+    <textarea id="sc-what" rows="1" placeholder="What to do   (Enter saves, Shift+Enter makes a new line)" aria-label="What to do"></textarea></div>
   <div class="dim" id="sc-preview" style="min-height:20px;margin:8px 2px 0;font-size:calc(12.5px * var(--fs, 1))"></div>
   <div class="tablewrap" id="sc-list" style="margin-top:12px"></div>
 </div>
@@ -1807,15 +1813,15 @@ async function loadSchedules() {
       h('td', {class: 'nowrap dim'}, i.id),
       h('td', {class: 'nowrap'}, h('span', {class: 'who' + (i.boss ? ' pipname' : ''), onclick: () => openAgent(i.agent_id)}, '@' + i.agent)),
       h('td', {class: 'nowrap'}, i.when),
-      h('td', {class: 'nowrap'}, i.paused ? (i.next ? 'paused' : i.runs ? 'done' : 'missed') : stamp(i.next) + '  \u00b7  ' + inText(i.in)),
-      h('td', {class: 'nowrap'}, i.runs + (i.skipped ? ' (' + i.skipped + ' skipped)' : '')),
+      h('td', {class: 'nowrap'}, ...(i.paused ? [i.next ? 'paused' : i.runs ? 'done' : 'missed'] : [stamp(i.next), h('div', {class: 'dim'}, inText(i.in))])),
+      h('td', {class: 'nowrap'}, i.runs, i.skipped ? h('div', {class: 'dim'}, i.skipped + ' skipped') : null),
       h('td', {class: 'job'}, i.what),
       h('td', {class: 'nowrap dim'}, i.by),
-      h('td', {class: 'nowrap'}, btn('Run now', () => act(i, 'run'), 'Send it now (the schedule keeps its times)'), ' ',
+      h('td', {class: 'acts'}, btn('Run now', () => act(i, 'run'), 'Send it now (the schedule keeps its times)'), ' ',
         i.next ? btn(i.paused ? 'Resume' : 'Pause', () => act(i, i.paused ? 'resume' : 'pause')) : null, ' ',
         btn('Edit', () => { scEdit = i.id; $('sc-agent').value = i.agent; $('sc-what').value = i.what;
           scKind(i.once ? 'once' : 'repeat'); if (i.once) $('sc-at').value = scLocal(i.next || Date.now() / 1000 + 3600); else $('sc-when').value = i.spec;
-          $('sc-add').textContent = 'Save #' + i.id; $('sc-cancel').hidden = false; scPreview(); $('sc-what').focus(); }), ' ',
+          $('sc-add').textContent = 'Save #' + i.id; $('sc-cancel').hidden = false; scPreview(); scGrow(); $('sc-what').focus(); }), ' ',
         btn('Delete', () => act(i, 'delete'))))))]
     : [h('div', {class: 'hint', style: 'padding:6px 2px'}, 'No schedules yet.')]);
 }
@@ -1829,7 +1835,8 @@ function scKind(k) {
   if (k === 'once' && !$('sc-at').value) $('sc-at').value = scLocal(Date.now() / 1000 + 3600);
   $('sc-preview').style.color = ''; $('sc-preview').textContent = SC_HINT[k];
 }
-function scReset() { scEdit = null; $('sc-when').value = ''; $('sc-at').value = ''; $('sc-what').value = ''; $('sc-add').textContent = 'Add'; $('sc-cancel').hidden = true; scKind($('sc-kind').value); }
+function scGrow() { const t = $('sc-what'); t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; }   // (as tall as its text)
+function scReset() { scEdit = null; $('sc-when').value = ''; $('sc-at').value = ''; $('sc-what').value = ''; $('sc-add').textContent = 'Add'; $('sc-cancel').hidden = true; scKind($('sc-kind').value); scGrow(); }
 async function scPreview() {
   const w = scWhen(), out = $('sc-preview');
   if (!w) { out.style.color = ''; out.textContent = SC_HINT[$('sc-kind').value]; return; }
@@ -1849,7 +1856,8 @@ $('sc-add').onclick = async () => {
   if (!r.ok) { $('sc-preview').style.color = 'var(--bad)'; $('sc-preview').textContent = r.error; return; }
   scReset(); $('sc-preview').style.color = ''; $('sc-preview').textContent = 'Saved.'; loadSchedules();
 };
-$('sc-what').onkeydown = $('sc-when').onkeydown = $('sc-at').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('sc-add').click(); } };
+$('sc-what').onkeydown = $('sc-when').onkeydown = $('sc-at').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('sc-add').click(); } };   // (Enter saves; Shift+Enter: a new line in the task)
+$('sc-what').oninput = scGrow; window.addEventListener('resize', scGrow);
 setInterval(() => { if (view === 'schedules' && !document.hidden) loadSchedules(); }, 3000);
 
 // editing a room
