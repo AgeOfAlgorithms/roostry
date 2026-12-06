@@ -77,6 +77,25 @@ def http(path, body=None, headers=None):
         return e.code, e.read()
 
 
+# the hub is started by the first command that finds none running. Here that is an agent's own command, carrying that
+# agent's identity in its environment (as a connector does): the hub must not keep it, nor hand it to an adapter
+STARTER = dict(HUB_AGENT='hubstarter', HUB_SESSION='s-start', HUB_HARNESS='startharness', ROOSTRY_SESSION='r-start',
+               CLAUDE_CODE_SESSION_ID='c-start')
+PROBE = os.path.join(TMP, 'adapters', 'envprobe')
+os.makedirs(PROBE)
+json.dump({'harness': 'envprobe', 'kind': 'push', 'can': ['wake_closed'], 'run': ['{python}', '{dir}/adapter.py']},
+          open(os.path.join(PROBE, 'adapter.json'), 'w'))
+open(os.path.join(PROBE, 'adapter.py'), 'w').write('''import json, os, sys
+sys.stdin.read()
+json.dump({k: os.environ.get(k) for k in %r}, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'seen.json'), 'w'))
+print(json.dumps({'ok': True, 'mode': 'wake_closed'}))
+''' % (sorted(STARTER) + ['ROOSTRY_UNATTENDED'],))
+os.makedirs(os.path.join(TMP, 'adapters', 'openprobe'))             # (an adapter that finds the session's window open)
+json.dump({'harness': 'openprobe', 'kind': 'push', 'can': ['wake_closed'], 'run': ['{python}', '{dir}/adapter.py']},
+          open(os.path.join(TMP, 'adapters', 'openprobe', 'adapter.json'), 'w'))
+open(os.path.join(TMP, 'adapters', 'openprobe', 'adapter.py'), 'w').write(
+    "import json, sys; sys.stdin.read(); print(json.dumps({'ok': True, 'mode': 'open_session'}))")
+subprocess.run([PY, HUBCLI, 'who'], env=dict(BASE, **STARTER), capture_output=True, timeout=60)
 out = hub(A, 'who')
 check('who names the caller', 'you are @aaaaaaaa' in out, out)
 hub(B, 'who'); hub(C, 'who')
@@ -886,6 +905,10 @@ subprocess.run([PY, HUBCLI, 'who'], env=dict(BASE, HUB_AGENT='pullbot', HUB_HARN
                timeout=30)
 subprocess.run([PY, HUBCLI, 'who'], env=dict(BASE, HUB_AGENT='lonebot', HUB_HARNESS='noadapter'), capture_output=True,
                timeout=30)
+subprocess.run([PY, HUBCLI, 'who'], env=dict(BASE, HUB_AGENT='probebot', HUB_HARNESS='envprobe'), capture_output=True,
+               timeout=30)
+subprocess.run([PY, HUBCLI, 'who'], env=dict(BASE, HUB_AGENT='openbot', HUB_HARNESS='openprobe'), capture_output=True,
+               timeout=30)
 subprocess.run([PY, HUBCLI, 'who'], env=dict(BASE, HUB_AGENT='schedbot', HUB_HARNESS='noadapter'), capture_output=True,
                timeout=30)                                          # (long before its schedule runs: an agent that talked
 #  to the hub in the last 15 s counts as at work, and is not woken)
@@ -905,6 +928,21 @@ out = subprocess.run([PY, HUBCLI, 'wake-ack', str(req_.get('wake_id', 0)), 'ok',
                      capture_output=True, text=True, timeout=30).stdout
 time.sleep(1)
 w = next((x for x in wakes() if x['id'] == req_.get('wake_id')), {})
+hub(A, 'dm', 'probebot', 'who does your adapter think it is?')
+hub(A, 'dm', 'openbot', 'your window is open, but are you listening?')
+time.sleep(7)
+try:
+    seen = json.load(open(os.path.join(PROBE, 'seen.json')))
+except (OSError, ValueError) as e:
+    seen = {'error': str(e)}
+check('a push adapter is run without the identity of the agent that started the hub',
+      'error' not in seen and seen.get('ROOSTRY_UNATTENDED') == '0' and not any(seen.get(k) for k in STARTER), seen)
+hublog = open(os.path.join(TMP, 'hub.log')).read()
+wo = next((x for x in wakes() if 'openbot' in str(x.get('name') or x.get('agent') or '')), {})
+check('a session its adapter finds open, with no listener and not at work, is not left in silence: the user is notified',
+      wo.get('mode') == 'open_session' and 'wake #%s: the session is open but has no listener' % wo.get('id') in hublog,
+      (wo, hublog[-500:]))
+check('... and the hub says at startup that it dropped it', 'dropped' in hublog and 'HUB_AGENT' in hublog, hublog[:400])
 check('... and its answer is recorded, with the helper that took it', 'answered' in out and w.get('ok') == 1
       and w.get('mode') == 'wake_closed' and str(w.get('via') or '').startswith('helper pid'), (out, w))
 subprocess.run([PY, HUBCLI, 'who'], env=dict(BASE, HUB_AGENT='gonebot', HUB_HARNESS='testharness'), capture_output=True,

@@ -38,6 +38,7 @@ from schedules import Sched  # noqa: E402
 from orch import Orch  # noqa: E402
 from wake import Wake  # noqa: E402
 import exeicon  # noqa: E402
+import adapters  # noqa: E402
 
 CLAUDE_HOME = os.environ.get('HUB_CLAUDE_HOME') or os.path.join(os.path.expanduser('~'), '.claude')   # (Claude Code's sessions, transcripts, skills)
 
@@ -68,6 +69,7 @@ def _data_dir():
 
 DATA = _data_dir()
 os.environ.setdefault('ROOSTRY_HUB_CLI', os.path.join(ROOT, 'tools', 'hub.py'))   # (what adapters run as `hub.py`)
+STARTED_AS = adapters.drop_identity()   # (an agent's connector may have started this hub: the hub is nobody's session)
 os.makedirs(DATA, exist_ok=True)
 
 
@@ -787,6 +789,8 @@ async def serve():
     Monitor(hub).start()
     log('hub up on port %d (http %d), pid %d%s' % (PORT, HTTP, os.getpid(), ', window' if WINDOW else ''))
     watch = asyncio.create_task(hub.chat.waker.watch_working())    # (kept: a task nobody holds can be collected)
+    if STARTED_AS:
+        log("started from an agent's environment: dropped %s" % ', '.join(STARTED_AS))
     async with srv:
         await hub.pump()
     watch.cancel()

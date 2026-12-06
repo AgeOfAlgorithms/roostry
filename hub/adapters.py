@@ -85,6 +85,24 @@ def answers(spec, harness):
                                              for m in spec.get('match') or [])   # ('name-*': a prefix)
 
 
+# who an agent is, as its own commands read it from the environment (tools/hub.py, the hooks, the MCP server). The
+# hub may have been started by an agent (a connector starts it when it is not running) and then carries that agent's
+# values; whatever the hub starts must not inherit them, or a session an adapter resumes calls the hub as that agent
+IDENTITY = ('HUB_AGENT', 'HUB_SESSION', 'HUB_HARNESS', 'ROOSTRY_SESSION', 'CLAUDE_CODE_SESSION_ID')
+
+
+def clean_env(**extra):
+    """the hub's environment for a command it starts: nobody's identity in it"""
+    env = {k: v for k, v in os.environ.items() if k not in IDENTITY}
+    env.update(extra)
+    return env
+
+
+def drop_identity():
+    """the hub itself forgets the identity of whoever started it; returns what it dropped (for the log)"""
+    return [k for k in IDENTITY if os.environ.pop(k, None) is not None]
+
+
 def command(spec, key, folder=''):
     """the manifest's command `key` ready to run"""
     exe = os.environ.get('ROOSTRY_EXE')                    # (a build has no Python: its own command runs the script)
@@ -113,7 +131,7 @@ def usage(dirs, only=None):
             continue
         try:
             r = subprocess.run(cmd, cwd=spec['_dir'], capture_output=True, text=True, timeout=75, encoding='utf-8',
-                               errors='replace', **({'creationflags': 0x08000000} if os.name == 'nt' else {}))
+                               errors='replace', env=clean_env(), **({'creationflags': 0x08000000} if os.name == 'nt' else {}))
             lines = [x for x in r.stdout.splitlines() if x.strip()]
             got = json.loads(lines[-1]) if lines else {'ok': False, 'error': (r.stderr or 'no answer')[-200:]}
         except Exception as e:
@@ -132,7 +150,7 @@ def run_all(dirs, key, folder, log=print):
             continue
         try:
             r = subprocess.run(cmd, cwd=spec['_dir'], capture_output=True, text=True, timeout=30,
-                               **({'creationflags': 0x08000000} if os.name == 'nt' else {}))
+                               env=clean_env(), **({'creationflags': 0x08000000} if os.name == 'nt' else {}))
             if r.returncode:
                 log('adapter %s %s %s: %s' % (spec['harness'], key, folder, (r.stderr or r.stdout)[-300:]))
         except Exception as e:

@@ -127,7 +127,14 @@ class Wake:
         res = await self.to_adapter(req)
         ok, mode = bool(res.get('ok')), str(res.get('mode') or '')
         self.finish(wid, ok, mode or ('failed' if not ok else ''), res.get('error'))
-        if not ok or mode in ('open_prefilled', 'open', ''):
+        # open_session: the adapter found the session's window open and left the wake to the session's own listener.
+        # But this request exists because no listener is connected (checked above), so unless the session is in the
+        # middle of a turn (its hooks hand the message over) nothing would tell anyone: the user is told at least
+        stuck = mode == 'open_session' and not self.chat.working(agent)
+        if stuck:
+            req['hint'] = 'Its window is open, but it is not listening: write to it there to wake it.'
+            self.log('wake #%d: the session is open but has no listener, and is not at work: notifying' % wid)
+        if not ok or stuck or mode in ('open_prefilled', 'open', ''):
             self.notify(req, {'link': res['open'], 'label': res.get('open_label'), 'hint': res.get('open_hint')}
                         if ok and res.get('open') else None)
 
@@ -154,7 +161,7 @@ class Wake:
         if not cmd:
             return {'ok': False, 'error': ('no connected adapter for %r' if spec else 'no adapter for %r') % req['harness']}
         try:
-            env = dict(os.environ, ROOSTRY_UNATTENDED='1' if adapters.yes(spec, self.cfg()) else '0')
+            env = adapters.clean_env(ROOSTRY_UNATTENDED='1' if adapters.yes(spec, self.cfg()) else '0')
             p = await asyncio.create_subprocess_exec(*cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                                      stderr=subprocess.PIPE, cwd=spec['_dir'], env=env,
                                                      **({'creationflags': 0x08000000} if os.name == 'nt' else {}))
@@ -295,6 +302,8 @@ class Wake:
         link = link if len(names) == 1 else None
         if link and link.get('hint'):
             body = body + '\n' + link['hint']
+        elif len(names) == 1 and req.get('hint'):
+            body = body + '\n' + req['hint']
         try:
             show_toast(title, body, page, link)
         except Exception as e:
