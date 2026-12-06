@@ -1027,21 +1027,24 @@ function drawLinkLabel(l, ctx, scale) {                              // the weig
 function graphSize() { const box = $('ov-graph'); if (G.fg) G.fg.width(box.clientWidth).height(Math.max(420, Math.min(680, window.innerHeight - 250))); }
 // the graph's filter: kinds of nodes and lines, names to hide, single nodes hidden by right-click (kept in localStorage)
 const GF_NODES = [['session', 'Sessions'], ['area', 'Folders'], ['skill', 'Skills'], ['you', 'You']];
-const GF_LINKS = [['wrote', 'Writes'], ['read', 'Reads'], ['ping', 'Pings'], ['skill', 'Skill use']];
+const GF_LINKS = [['wrote', 'Writes'], ['read', 'Reads'], ['ping', 'Pings']];   // (skill-use lines go with the Skills box: a skill has no other lines)
 function gfilter() {
   let f = {}; try { f = JSON.parse(localStorage.getItem('gfilter') || '{}'); } catch (e) { /* a broken one starts over */ }
   const on = (list, cur) => Object.fromEntries(list.map(([k]) => [k, !cur || cur[k] !== false]));
-  return {kinds: on(GF_NODES, f.kinds), links: on(GF_LINKS, f.links), hidden: f.hidden || [], names: f.names || {}, text: f.text || ''};
+  return {kinds: on(GF_NODES, f.kinds), links: on(GF_LINKS, f.links), hidden: f.hidden || [], names: f.names || {}, text: f.text || '', active: !!f.active};
 }
 function gfilterSave(f) { localStorage.setItem('gfilter', JSON.stringify(f)); G.key = ''; if (G.lastO) drawGraph(G.lastO); }
 function gfilterBar() {
   const F = gfilter();
-  put('gfilter', [F.kinds, F.links, F.hidden], () => {              // (not the text: typing must keep its cursor)
+  put('gfilter', [F.kinds, F.links, F.hidden, F.active], () => {              // (not the text: typing must keep its cursor)
     const box = (group, [k, label]) => { const c = h('input', {type: 'checkbox'}); c.checked = F[group][k];
       c.onchange = () => { const f = gfilter(); f[group][k] = c.checked; gfilterSave(f); }; return h('label', {}, c, label); };
     const text = h('input', {type: 'text', placeholder: 'Hide names containing\u2026 (a, b)', value: F.text, 'aria-label': 'Hide names containing'});
     let t = 0; text.oninput = () => { clearTimeout(t); t = setTimeout(() => { const f = gfilter(); f.text = text.value; gfilterSave(f); }, 300); };
+    const act = h('input', {type: 'checkbox'}); act.checked = F.active;
+    act.onchange = () => { const f = gfilter(); f.active = act.checked; gfilterSave(f); };
     return [h('span', {}, 'Show'), ...GF_NODES.map(x => box('kinds', x)), h('span', {class: 'sep'}), ...GF_LINKS.map(x => box('links', x)),
+      h('span', {class: 'sep'}), h('label', {title: 'Only sessions that are listening or open (green and amber); closed ones (grey) are left out'}, act, 'Active agents only'),
       h('span', {class: 'sep'}), text,
       ...F.hidden.map(id => h('span', {class: 'hid', title: 'Hidden by right-click'}, F.names[id] || id,
         h('button', {title: 'Show it again', onclick: () => { const f = gfilter(); f.hidden = f.hidden.filter(x => x !== id); gfilterSave(f); }}, '\u00d7'))),
@@ -1089,9 +1092,10 @@ function drawGraph(o) {
   const F = gfilter(), words = F.text.toLowerCase().split(',').map(w => w.trim()).filter(Boolean);
   const kindOf = n => n.id === 's:user' ? 'you' : n.kind;
   for (const id of Object.keys(nodes)) { const n = nodes[id];                      // (what the user filtered out)
-    if (!F.kinds[kindOf(n)] || F.hidden.includes(id) || words.some(w => n.label.toLowerCase().includes(w))) delete nodes[id]; }
+    if (!F.kinds[kindOf(n)] || F.hidden.includes(id) || words.some(w => n.label.toLowerCase().includes(w))
+        || (F.active && n.kind === 'session' && n.state === 'off')) delete nodes[id]; }
   for (let i = links.length - 1; i >= 0; i--) { const l = links[i];
-    if (!F.links[l.kind] || !nodes[l.source] || !nodes[l.target]) links.splice(i, 1); }
+    if (F.links[l.kind] === false || !nodes[l.source] || !nodes[l.target]) links.splice(i, 1); }
   const linked = new Set(); links.forEach(l => { linked.add(l.source); linked.add(l.target); });
   for (const id of Object.keys(nodes)) if (nodes[id].kind !== 'session' && !linked.has(id)) delete nodes[id];   // (a folder or skill left alone)
   gfilterBar();
