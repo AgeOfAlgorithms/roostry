@@ -1374,7 +1374,8 @@ function inline(text, files) {
     else if (m[3]) {
       const k = t.indexOf(']('), label = t.slice(1, k), target = t.slice(k + 2, -1).trim();
       if (/^https?:\/\//i.test(target)) out.push(h('a', {href: target, target: '_blank', rel: 'noopener'}, label));
-      else { files.push(target); out.push(h('span', {class: 'path', title: target}, label)); }
+      else if (/[\\/]|\.\w{1,8}$/.test(target)) { files.push(target); out.push(h('span', {class: 'path', title: target}, label)); }
+      else out.push(t);                               // ('[name](path)' written as an example: no file is meant)
     }
     else if (m[4]) out.push(h('a', {href: t, target: '_blank', rel: 'noopener'}, t));
     else if (m[5]) {                                  // (a bare path: images and documents show below; any path opens in Explorer)
