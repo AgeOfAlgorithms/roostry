@@ -1,11 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect x="0" y="0" width="128" height="128" rx="28" fill="#F5F2EB"/>
-  <g transform="translate(8.96 8.96) scale(0.86)">
-  <path d="M 46 8 L 82 8 A 14 14 0 0 1 82 36 L 73 36 L 64 46 L 55 36 L 46 36 A 14 14 0 0 1 46 8 Z M 49 18 L 79 18 A 4 4 0 0 1 79 26 L 49 26 A 4 4 0 0 1 49 18 Z" fill="#182420" fill-rule="evenodd"/>
-  <polygon points="49,56 62,62 49,68" fill="#164235"/>
-  <path d="M 36 46 C 47 46 54 53 54 64 C 54 83 42 96 24 96 L 5 96 L 15 79 C 21 80 28 80 34 78 C 41 75 41 66 35 63 C 30 60 22 60 16 61 C 20 52 27 46 36 46 Z" fill="#1F5C4A"/>
-  <polygon points="79,56 66,62 79,68" fill="#A86B14"/>
-  <path d="M 92 46 C 81 46 74 53 74 64 C 74 83 86 96 104 96 L 123 96 L 113 79 C 107 80 100 80 94 78 C 87 75 87 66 93 63 C 98 60 106 60 112 61 C 108 52 101 46 92 46 Z" fill="#D48B22"/>
-  <rect x="8" y="102" width="112" height="14" rx="7" fill="#182420"/>
+  <rect width="128" height="128" rx="28" fill="#164235"/>
+  <g transform="translate(3 15) scale(0.98)">
+  <defs>
+    <clipPath id="rs-cb"><path d="M 106 43 C 102 34 89 33 84 42 C 74 49 57 59 41 69 C 30 76 19 79 6 78 C 13 84 15 89 10 98 C 27 97 40 93 51 88 C 70 86 88 77 96 60 C 98 54 101 50 106 48 Z"/></clipPath><clipPath id="rs-cn"><path d="M 76 67 C 64 50 45 27 19 12 C 19 24 23 32 29 38 C 23 39 25 49 33 53 C 29 58 35 65 46 69 C 56 72 68 71 76 67 Z"/></clipPath>
+    <clipPath id="rs-cf"><path d="M 66 60 C 58 40 62 20 80 6 C 79 15 85 21 84 29 C 90 27 93 33 91 39 C 96 39 96 47 90 53 C 84 58 74 61 66 60 Z"/></clipPath>
+    <linearGradient id="rs-neck" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8E5FD8"/><stop offset="1" stop-color="#35B5A6"/></linearGradient>
+  </defs>
+  <path d="M 66 60 C 58 40 62 20 80 6 C 79 15 85 21 84 29 C 90 27 93 33 91 39 C 96 39 96 47 90 53 C 84 58 74 61 66 60 Z" fill="#9EA3BF"/>
+  <path d="M 70 50 C 78 48 86 44 92 38" fill="none" stroke="#3A3E68" stroke-width="4" clip-path="url(#rs-cf)"/>
+  <path d="M 66 60 C 58 40 62 20 80 6 C 79 15 85 21 84 29 C 90 27 93 33 91 39 C 96 39 96 47 90 53 C 84 58 74 61 66 60 Z" fill="none" stroke="#F5F2EB" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M 106 43 C 102 34 89 33 84 42 C 74 49 57 59 41 69 C 30 76 19 79 6 78 C 13 84 15 89 10 98 C 27 97 40 93 51 88 C 70 86 88 77 96 60 C 98 54 101 50 106 48 Z" fill="#5A5F8F"/>
+  <g clip-path="url(#rs-cb)">
+    <path d="M 78 40 C 90 28 108 30 112 44 L 112 52 C 100 50 92 52 84 58 Z" fill="#454A78"/>
+    <path d="M 80 50 C 85 47 91 49 93 54 C 94 59 91 65 85 67 C 79 67 76 59 80 50 Z" fill="url(#rs-neck)"/>
+    <path d="M 0 74 L 24 74 C 22 84 24 92 20 102 L 0 102 Z" fill="#3A3E68"/>
   </g>
+  <path d="M 106 43 C 102 34 89 33 84 42 C 74 49 57 59 41 69 C 30 76 19 79 6 78 C 13 84 15 89 10 98 C 27 97 40 93 51 88 C 70 86 88 77 96 60 C 98 54 101 50 106 48 Z" fill="none" stroke="#F5F2EB" stroke-width="3" stroke-linejoin="round"/>
+  
+  <path d="M 76 67 C 64 50 45 27 19 12 C 19 24 23 32 29 38 C 23 39 25 49 33 53 C 29 58 35 65 46 69 C 56 72 68 71 76 67 Z" fill="#C3C7DA"/>
+  <g clip-path="url(#rs-cn)" fill="none" stroke="#3A3E68" stroke-width="4.5">
+    <path d="M 34 60 C 46 68 60 70 76 66"/>
+  </g>
+  <path d="M 76 67 C 64 50 45 27 19 12 C 19 24 23 32 29 38 C 23 39 25 49 33 53 C 29 58 35 65 46 69 C 56 72 68 71 76 67 Z" fill="none" stroke="#F5F2EB" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M 105 42.5 L 116.5 45.5 C 118 47.5 116 50 113 49.5 L 105 48.5 Z" fill="#70757F" stroke="#F5F2EB" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M 112 46 L 116.5 45.6 C 117.6 47.4 116 49.6 113 49.4 Z" fill="#4B4F59"/><ellipse cx="106.5" cy="43.6" rx="2.6" ry="1.7" fill="#E6E8F0"/>
+  <circle cx="96.5" cy="42.5" r="5.2" fill="#F28C28" stroke="#F5F2EB" stroke-width="1.6"/>
+  <circle cx="96.9" cy="42.5" r="3" fill="#15172E"/><circle cx="97.8" cy="41.5" r="0.8" fill="#FFFFFF"/>
+</g>
 </svg>
