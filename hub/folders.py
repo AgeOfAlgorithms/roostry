@@ -89,6 +89,12 @@ EVENTS = (('SessionStart', 'start'), ('UserPromptSubmit', 'prompt'), ('Stop', 's
 MARK = 'hub_hook.py'
 
 
+def is_hook(command, arg):
+    """whether a hook command in a settings file is our `arg` hook, in either form it is written in:
+    from source `python "<root>/tools/hub_hook.py" start`, from a build `"<roostry-cli>" hook start`"""
+    return bool(re.search(r'(?:%s"|"\s+hook)\s+%s(?!\S)' % (re.escape(MARK), re.escape(arg)), command or ''))
+
+
 class Folders:
     def __init__(self, hub, root, data):
         self.hub, self.root = hub, root
@@ -122,7 +128,7 @@ class Folders:
         hooks, changed = cur.setdefault('hooks', {}), False
         for ev, arg in EVENTS:
             groups = hooks.setdefault(ev, [])
-            if not any(MARK in (h.get('command') or '') for g in groups for h in g.get('hooks', [])):
+            if not any(is_hook(h.get('command'), arg) for g in groups for h in g.get('hooks', [])):
                 groups.append({'hooks': [{'type': 'command', 'command': self.hook_cmd(arg), 'timeout': 5}]})
                 changed = True
         return changed
@@ -140,8 +146,8 @@ class Folders:
             d = json.load(open(settings_file, encoding='utf-8'))
         except (OSError, ValueError):
             return False
-        return all(any(MARK in (h.get('command') or '') for g in d.get('hooks', {}).get(ev, [])
-                       for h in g.get('hooks', [])) for ev, _ in EVENTS)
+        return all(any(is_hook(h.get('command'), arg) for g in d.get('hooks', {}).get(ev, [])
+                       for h in g.get('hooks', [])) for ev, arg in EVENTS)
 
     def state(self, folder):
         return (self.has_hooks(os.path.join(folder, '.claude', 'settings.local.json'))
@@ -186,9 +192,9 @@ class Folders:
         adapters.run_all(self.adapter_dirs, 'remove', folder)
         try:
             cur = json.load(open(f, encoding='utf-8'))
-            for ev, _ in EVENTS:
+            for ev, arg in EVENTS:
                 groups = [g for g in cur.get('hooks', {}).get(ev, [])
-                          if not any(MARK in (h.get('command') or '') for h in g.get('hooks', []))]
+                          if not any(is_hook(h.get('command'), arg) for h in g.get('hooks', []))]
                 if groups:
                     cur['hooks'][ev] = groups
                 else:

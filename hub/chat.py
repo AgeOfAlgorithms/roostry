@@ -252,6 +252,8 @@ class Chat:
         return avatars.generated(self.handle(agent), self.about(agent) if r else '', works, r[1] if r else 'claude'), False
 
     def set_picture(self, agent, svg):
+        if agent == BOSS or agent == self.boss():
+            return '%s\'s picture is fixed' % BOSS_NAME
         if agent == 'user' or not self.db.execute('SELECT 1 FROM agents WHERE agent=?', (agent,)).fetchone():
             return 'no such agent'
         if not str(svg or '').strip():
