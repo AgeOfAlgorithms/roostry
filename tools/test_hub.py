@@ -54,6 +54,12 @@ def check(name, ok, detail=''):
         fails.append(name)
 
 
+def yes_to_role(out, answer='Yes, give it the role'):
+    """the user clicks an answer on the question card that asking for the orchestrator role made"""
+    m = re.search(r'question #(\d+)', out)
+    return http('/api/chat/answer', {'id': int(m.group(1)), 'answer': answer}, {'X-Hub': '1'}) if m else (0, b'no card')
+
+
 def hub(agent, *args, stdin=None):
     r = subprocess.run([PY, HUBCLI] + list(args), env=dict(BASE, CLAUDE_CODE_SESSION_ID=agent), capture_output=True,
                        text=True, input=stdin, timeout=60)
@@ -297,7 +303,15 @@ check('a session that starts on that project later is shown the notice it missed
 code, out = hook(D, 'prompt')
 check('... once', 'format of one key' not in out, out)
 out = hub(C, 'orchestrate')
-check('a session takes the orchestrator role and gets the brief and the digest', 'You are the orchestrator' in out
+check('asking for the orchestrator role does not give it: the user has to say yes', 'needs the user' in out
+      and 'You are the orchestrator' not in out and 'you are @Ami' not in hub(C, 'who'), out[-300:])
+check('... asking again makes no second card', re.findall(r'question #\d+', hub(C, 'orchestrate')) == re.findall(r'question #\d+', out))
+out2 = hub(B, 'orchestrate')
+yes_to_role(out2, 'No')
+check('... a no leaves the role where it is', 'you are @Ami' not in hub(B, 'who') and 'needs the user' in hub(B, 'orchestrate'))
+yes_to_role(out)
+out = hub(C, 'orchestrate')
+check('after the yes the session has the orchestrator role and gets the brief and the digest', 'You are the orchestrator' in out
       and 'SESSIONS' in out and 'CONNECTIONS SEEN' in out and 'You are @Ami' in out, out[-800:])
 hub('ffffffff-test', 'who')
 out = hub(C, 'inbox')
@@ -384,7 +398,8 @@ said = [m['text'] for m in json.loads(http('/api/chat?room=%d' % gid_)[1])['mess
 upl = re.search(r'\((.+)\)', said).group(1)
 check('a picture an agent links from outside the shown folders is copied into the uploads, and the link points there',
       'uploads' in upl and 'brain' not in upl and http('/file?path=' + urllib.parse.quote(upl))[0] == 200, said)
-orc = mtxt(42, 'hub_orchestrate', {'session': s2})                    # (the role is any agent's, not Claude Code's)
+yes_to_role(mtxt(41, 'hub_orchestrate', {'session': s2}))               # (the role is any agent's, with the user's yes)
+orc = mtxt(42, 'hub_orchestrate', {'session': s2})
 check('MCP: an agent outside Claude Code can play the orchestrator', 'You are @Ami' in orc and 'orchestrator of Roostry' in orc
       and 'digest right now' in orc, orc[-300:])
 check('MCP: ... and read the digest', len(mtxt(43, 'hub_digest', {'session': s2})) > 20)
@@ -447,6 +462,7 @@ check('giving the role up gives the name back', not json.loads(http('/api/chat')
       and 'you are @Ami' not in hub(C, 'who'))
 http('/api/chat/send', {'room': gid0, 'text': 'anyone around to sort the queue?'}, {'X-Hub': '1'})
 check('nobody else can take the role\'s name', 'orchestrator\'s name' in hub(B, 'name', 'Ami'))
+yes_to_role(hub(C, 'orchestrate'))
 out = hub(C, 'orchestrate')
 check('claiming the role gives the pet name', 'You are @Ami' in out, out[-200:])
 check('what the user wrote to nobody before waits for the orchestrator', 'sort the queue' in hub(C, 'inbox'))
@@ -532,8 +548,9 @@ check('the user\'s invitation brings it back', 'come back, really' in hub(B, 'in
 lr_ = next(x['id'] for x in json.loads(http('/api/chat')[1])['rooms'] if x['name'] == 'late-room')
 http('/api/chat/send', {'room': lr_, 'text': '@aaaaaaaa shall we push?'}, {'X-Hub': '1'})   # (the discussion: late-room)
 out = hub(A, 'ask', 'Push now or wait for the tests?', '--options', 'push now|wait', '--wait', '0')
-check('an agent asks the user a question', 'question #1 waits for the user' in out, out)
-asks = json.loads(http('/api/chat')[1])['asks']
+q1 = int((re.search(r'question #(\d+) waits for the user', out) or [0, 0])[1])   # (requests for the role came before it)
+check('an agent asks the user a question', q1 > 0, out)
+asks = [x for x in json.loads(http('/api/chat')[1])['asks'] if x['id'] == q1]
 rooms_ = {x['id']: x['name'] for x in json.loads(http('/api/chat')[1])['rooms']}
 pinged_in = [x['room'] for x in json.loads(json.dumps(asks))]           # (A was last pinged in late-room: asked there)
 check('... in the room where its discussion is (where it was last pinged), not in #asks', rooms_.get(asks[0]['room']) == 'late-room',
@@ -541,11 +558,11 @@ check('... in the room where its discussion is (where it was last pinged), not i
 hub(A, 'ask', 'Room named by the asker?', '--room', 'general', '--wait', '0')
 check('... or in the room it names', rooms_.get(json.loads(http('/api/chat')[1])['asks'][-1]['room']) == 'general')
 check('the window gets it with its options', asks and asks[0]['options'] == ['push now', 'wait'] and not asks[0]['answered'], asks)
-st, body = http('/api/chat/answer', {'id': 1, 'answer': 'wait'})
+st, body = http('/api/chat/answer', {'id': q1, 'answer': 'wait'})
 check('answering without the window\'s header is refused', st == 403, st)
-http('/api/chat/answer', {'id': 1, 'answer': 'wait'}, {'X-Hub': '1'})
-check('a later answer arrives as a ping', 'Answer to question #1: wait' in hub(A, 'inbox'))
-check('... and by asking for it', 'answer: wait' in hub(A, 'answer', '1'))
+http('/api/chat/answer', {'id': q1, 'answer': 'wait'}, {'X-Hub': '1'})
+check('a later answer arrives as a ping', 'Answer to question #%d: wait' % q1 in hub(A, 'inbox'))
+check('... and by asking for it', 'answer: wait' in hub(A, 'answer', str(q1)))
 import threading
 res = {}
 th = threading.Thread(target=lambda: res.setdefault('out', hub(B, 'ask', 'Which room?', '--options', 'a|b', '--wait', '30')))

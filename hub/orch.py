@@ -85,6 +85,7 @@ class Orch:
             CREATE TABLE IF NOT EXISTS notice_seen (notice INT, agent TEXT, PRIMARY KEY (notice, agent));
             CREATE TABLE IF NOT EXISTS overlaps (key TEXT PRIMARY KEY, ts REAL);
             CREATE TABLE IF NOT EXISTS roles (role TEXT PRIMARY KEY, agent TEXT, since REAL);
+            CREATE TABLE IF NOT EXISTS role_asks (ask INTEGER PRIMARY KEY, agent TEXT, created REAL, done REAL, ok INT);
         ''')
         try:
             self.db.execute('ALTER TABLE notices ADD COLUMN agents TEXT')
@@ -469,6 +470,64 @@ class Orch:
         c[key] = value
         json.dump(c, open(os.path.join(self.data, 'config.json'), 'w', encoding='utf-8'), indent=2)
 
+    ROLE_YES, ROLE_NO = 'Yes, give it the role', 'No'
+
+    def ask_role(self, me):
+        """an agent asks for the orchestrator role: a question card for the user, and nothing else. The role sits in
+        every room, so taking it always needs the user's yes in the window (the user's choice, 2026-12-08) - also when
+        nobody holds it. One open request per agent."""
+        chat = self.hub.chat
+        r = self.db.execute('SELECT r.ask FROM role_asks r JOIN asks a ON a.id=r.ask WHERE r.agent=? AND r.done IS NULL '
+                            'AND a.answered IS NULL AND r.created>?', (me, time.time() - 86400)).fetchone()
+        aid = r[0] if r else None
+        if aid is None:
+            holder = self.role()
+            aid = chat.ask(me, '@%s asks for the orchestrator role. Give it the role?' % chat.handle(me),
+                           [self.ROLE_YES, self.ROLE_NO], room='asks', details=(
+                               'It calls itself "%s": an agent gives itself its name, so check that this is the one you '
+                               'expect.\nIts session: %s\nThe role is held by: %s\nThe orchestrator sits in every room and can '
+                               'read all of them. Only your yes gives the role; a no, or no answer, leaves it where it is.'
+                               % (chat.handle(me), me, ('@%s (session %s)' % (chat.boss_name(), holder)) if holder
+                                  else 'nobody')))
+            self.db.execute('INSERT INTO role_asks (ask, agent, created) VALUES (?,?,?)', (aid, me, time.time()))
+            self.db.commit()
+            self.log('role: asked for by @%s (session %s), question #%d; held by %s' % (chat.handle(me), me, aid,
+                                                                                     holder or 'nobody'))
+        return {'ok': True, 'pending': True, 'ask': aid, 'text': (
+            'The orchestrator role needs the user\'s yes: question #%d waits in the user\'s window (#asks). You do not '
+            'have the role. The answer comes to you as a ping; after a yes, run this again for the brief and the '
+            'digest.' % aid)}
+
+    def role_answered(self, aid, answer):
+        """the user answered a question card (Chat.answer): if it was a request for the role, a yes gives it"""
+        r = self.db.execute('SELECT agent FROM role_asks WHERE ask=? AND done IS NULL', (aid,)).fetchone()
+        if not r:
+            return
+        me, ok = r[0], str(answer).strip() == self.ROLE_YES     # (anything but the yes button is a no)
+        self.db.execute('UPDATE role_asks SET done=?, ok=? WHERE ask=?', (time.time(), 1 if ok else 0, aid))
+        chat = self.hub.chat
+        self.log('role: the user said %s to @%s (session %s), question #%d' % ('yes' if ok else 'no', chat.handle(me), me, aid))
+        if ok:
+            self.give_role(me)
+        self.db.commit()
+
+    def give_role(self, me):
+        chat = self.hub.chat
+        old = self.role()
+        self.db.execute('INSERT OR REPLACE INTO roles VALUES (?,?,?)', ('orchestrator', me, time.time()))
+        r = chat.room('orchestrator')
+        if not r:
+            chat.new_room('system', 'orchestrator', 'What the hub tells the orchestrator; the user can write to it '
+                          'here.', [])
+            r = chat.room('orchestrator')
+        chat.join(r['id'], me)
+        was = chat.handle(me)
+        name = chat.take_role(me, old)
+        if old != me:
+            chat.post('system', chat.room('general')['id'], '%s is the orchestrator now and goes by @%s: it sits in '
+                      'every room, and what the user writes without pinging anyone goes to it' % (was, name))
+        self.db.commit()
+
     def role(self, role='orchestrator'):
         r = self.db.execute('SELECT agent FROM roles WHERE role=?', (role,)).fetchone()
         return r[0] if r else None
@@ -697,20 +756,8 @@ class Orch:
         elif op == 'orch.digest':
             await reply({'text': self.digest(me)})
         elif op == 'orch.claim':
-            old = self.role()
-            self.db.execute('INSERT OR REPLACE INTO roles VALUES (?,?,?)', ('orchestrator', me, time.time()))
-            r = chat.room('orchestrator')
-            if not r:
-                chat.new_room('system', 'orchestrator', 'What the hub tells the orchestrator; the user can write to it '
-                              'here.', [])
-                r = chat.room('orchestrator')
-            chat.join(r['id'], me)
-            was = chat.handle(me)
-            name = chat.take_role(me, old)
-            if old != me:
-                chat.post('system', chat.room('general')['id'], '%s is the orchestrator now and goes by @%s: it sits in '
-                          'every room, and what the user writes without pinging anyone goes to it' % (was, name))
-            self.db.commit()
+            if self.role() != me:                              # (the role moves only on the user's yes: role_answered)
+                return await reply(self.ask_role(me))
             await reply({'ok': True, 'handle': chat.handle(me), 'digest': self.digest(me)})
         elif op == 'orch.release':
             if self.role() == me:
