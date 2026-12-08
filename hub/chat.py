@@ -581,6 +581,9 @@ class Chat:
             return 'empty answer'
         self.db.execute('UPDATE asks SET answered=?, answer=? WHERE id=?', (time.time(), answer, aid))
         mid = self.post_quiet('user', r[1], 'Answer to question #%d: %s' % (aid, answer))
+        orch = getattr(self.hub, 'orch', None)
+        if orch:
+            orch.role_answered(aid, answer)                    # (a request for the orchestrator role: a yes gives it)
         waiting = [f for f in self.ask_waiters.pop(aid, set()) if not f.done()]
         for f in waiting:
             f.set_result(answer)

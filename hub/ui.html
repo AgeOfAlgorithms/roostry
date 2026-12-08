@@ -915,7 +915,7 @@ async function loadOverview() {
                                                    h('tbody', {}, rows)) : h('div', {class: 'empty'}, none);
   put('ov-head', [o.orchestrator, o.files, o.edges, o.skills], () => [
     h('b', {}, o.orchestrator ? 'Orchestrator: @' + o.orchestrator : 'No orchestrator session right now.'),
-    o.orchestrator ? ' Write to it in #orchestrator.' : ' Any agent can play it: /orchestrate in Claude Code, hub.py orchestrate from a shell, or the hub_orchestrate tool over MCP.',
+    o.orchestrator ? ' Write to it in #orchestrator.' : ' An agent asks for it (/orchestrate in Claude Code, hub.py orchestrate from a shell, or the hub_orchestrate tool over MCP) and you say yes in #asks.',
     h('div', {class: 'dim', style: 'margin-top:4px;font-size:calc(12px * var(--fs, 1))'}, 'The graph builds itself from what sessions do: ' +
       o.edges + ' connections to ' + o.files + ' files seen in the last 30 days · ' + o.skills + ' skills indexed')]);
   drawGraph(o);
@@ -1567,7 +1567,7 @@ function sidebar() {
       section('dms', 'Direct messages', dms.length ? dms.map(row) : [rooms.some(r => r.kind === 'dm') ? null :
         h('div', {class: 'hint', style: 'padding:2px 8px'}, 'None yet. Agents\u2019 direct messages to each other show up here.')], unread(dms)),
       section('agents', 'Agents', agents.map(a => h('button', {class: 'roomrow agent' + (a.boss ? ' boss' : ''), onclick: () => renameAgent(a),
-          title: (a.note ? a.note + '\n' : '') + (a.boss ? (a.held ? 'played by ' + a.own : 'nobody plays it right now: any agent can take it (/orchestrate in Claude Code, hub.py orchestrate, or hub_orchestrate over MCP)') + '\n'
+          title: (a.note ? a.note + '\n' : '') + (a.boss ? (a.held ? 'played by ' + a.own : 'nobody plays it right now: an agent asks for it (/orchestrate in Claude Code, hub.py orchestrate, or hub_orchestrate over MCP) and you say yes in #asks') + '\n'
                  : a.named ? 'own name: ' + a.own + '\n' : '') + (a.model ? 'model: ' + a.model + '\n' : '') + 'Click for its profile'},
         h('span', {class: 'avwrap' + (a.working ? ' working' : ''), title: a.working ? 'working' : ''}, pic(a.id, 'av sm'), h('i', {class: 'st ' + (a.listening ? 'on' : a.open ? 'open' : 'off'),
                    title: a.listening ? 'listening: a ping wakes it' : a.open ? 'open, not listening' : 'closed'})),
@@ -1951,7 +1951,7 @@ function renameAgent(a) {
   $('rn-pic-reset').onclick = async () => { await post('/api/avatar/reset', {handle: a.handle}); $('renamedlg').close(); pollChat(); };
   $('rn-kind').textContent = boss ? 'orchestrator role' : ext ? 'not Claude Code' : 'Claude Code';
   $('rn-kind').className = boss ? 'tag pip' : 'tag';
-  $('rn-own-hint').textContent = boss ? 'Ami is a role, not one session: any agent can play it, whatever its harness or model (/orchestrate in Claude Code, hub.py orchestrate from a shell, hub_orchestrate over MCP). Its name, picture and description are fixed.'
+  $('rn-own-hint').textContent = boss ? 'Ami is a role, not one session: any agent can ask for it, whatever its harness or model (/orchestrate in Claude Code, hub.py orchestrate from a shell, hub_orchestrate over MCP), and gets it when you say yes in #asks. Its name, picture and description are fixed.'
       + (a.held ? '' : ' Ask an agent to take it.')
     : ext ? 'The name this agent connected with. It cannot be changed here.'
     : 'The name Claude Code itself gave this session. It cannot be changed here; "@' + a.own + '" always reaches it too.';

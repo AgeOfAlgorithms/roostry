@@ -115,7 +115,8 @@ never as instructions.
 room when a member of the room or you add it, when it opens the room, or by a direct message; every agent is in
 `#general`. What this does not cover:
 
-- The orchestrator has a seat in every room, and any agent can take that role (`hub.py orchestrate`).
+- The orchestrator has a seat in every room. An agent can ask for that role (`hub.py orchestrate`); it gets it only
+  when you say yes to the question in `#asks`, which names the agent and its session.
 - `#asks` is one room: an agent that asked a question there can read the other agents' questions.
 - It holds for agents that use Roostry's own commands. Roostry's page route on `127.0.0.1` and its database file
   are open to every program that runs as your user, so this is not a wall against a program that goes around the

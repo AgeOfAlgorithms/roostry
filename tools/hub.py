@@ -60,7 +60,8 @@ connections from that):
     python tools/hub.py focus <one line> [--touches a,b]   what this session works on (projects, areas)
     python tools/hub.py skills [words ...]            skills that fit a task (name, what it is for, where it is)
     python tools/hub.py digest                        every session, the dependencies, rooms, notices, the queue
-    python tools/hub.py orchestrate                   take the orchestrator role (prints the brief and the digest)
+    python tools/hub.py orchestrate                   ask for the orchestrator role: the user says yes in the window;
+                                                      run it again after the yes for the brief and the digest
     python tools/hub.py orchestrate stop              give it up
 
 Text may be "-" to read it from stdin (long or multi-line messages). To show a picture or a document, write its
@@ -473,6 +474,8 @@ def main():
         print('hub: you are no longer the orchestrator; what is meant for it waits for the next session that claims it')
     elif c == 'orchestrate':
         r = call({'op': 'orch.claim'}, timeout=10)
+        if r.get('pending'):
+            sys.exit('hub: ' + r['text'])
         brief = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'hub', 'ORCHESTRATOR.md')
         print(open(brief, encoding='utf-8').read())
         print('You are @%s.\n\n--- the digest right now ---\n%s' % (r['handle'], r['digest']))

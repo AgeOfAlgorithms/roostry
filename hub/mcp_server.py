@@ -309,6 +309,8 @@ def _run(name, a):
             call({'op': 'orch.release'})
             return 'you are no longer the orchestrator; what is meant for it waits for the next agent that takes it'
         r = call({'op': 'orch.claim'})
+        if r.get('pending'):
+            return r['text']
         brief = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ORCHESTRATOR.md'), encoding='utf-8').read()
         return '%s\nYou are @%s.\n\n--- the digest right now ---\n%s' % (brief, r['handle'], r['digest'])
     if name == 'hub_digest':
