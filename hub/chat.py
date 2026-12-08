@@ -48,6 +48,7 @@ class Chat:
         self.ask_waiters = {}                  # ask id -> futures of agents still waiting for the answer
         self.turn_end = {}                     # agent -> when its last turn ended (the Stop hook says so)
         self.declared = {}                     # agent -> (since, what): 'working on it', said by the agent itself
+        self.in_turn = {}                      # agent -> when its harness's adapter last said it is in a turn
         self.listeners = {}                   # agent -> list of futures, oldest first (waiting `listen` connections)
         self.hook_listener = {}               # agent -> the future of its hook-armed listener (one at a time)
         self.db.executescript('''
@@ -282,7 +283,8 @@ class Chat:
     def working_note(self, agent):
         """(is the agent at work right now?, a few words on what). It is when it said so (`hub.py working`), has a task
         running or waiting in the queue, is inside a tool call that has not returned (a long command), its transcript
-        grew in the last seconds (Claude Code), or - any other agent - it talked to the hub in the last seconds."""
+        grew in the last seconds (Claude Code), or - any other agent - its harness's adapter says it is in a turn, or
+        it talked to the hub in the last seconds."""
         now = time.time()
         if agent == BOSS:
             agent = self.boss()
@@ -303,6 +305,8 @@ class Chat:
         if it and now - it < 1800 and it > ended:
             return True, ''
         if str(agent).startswith('ext:'):
+            if now - self.in_turn.get(agent, 0) < 12:      # (its harness's adapter says it is in a turn: wake.py)
+                return True, ''
             r = self.db.execute('SELECT last FROM agents WHERE agent=?', (agent,)).fetchone()
             return bool(r and now - r[0] < 15), ''
         a = orch.active.get(agent, 0) if orch else 0

@@ -307,7 +307,7 @@
   .who { cursor: pointer; } .au.who:hover, .at.who:hover { text-decoration: underline; }
   img.who:hover, .member.who:hover { filter: brightness(1.15); }
   .roomrow.agent .avwrap .st { position: absolute; right: -3px; bottom: -3px; width: 10px; height: 10px; margin: 0;
-                               border: 2px solid var(--panel); box-sizing: content-box; border-radius: 50%; }
+                               border: 2px solid var(--panel); box-sizing: content-box; border-radius: 50%; z-index: 1; }   /* (above the working ring) */
   .msg .hd { display: flex; gap: 8px; align-items: baseline; }
   .msg .au { font-weight: 650; }
   .msg .tm { color: var(--dim); font-size: calc(11px * var(--fs, 1)); }

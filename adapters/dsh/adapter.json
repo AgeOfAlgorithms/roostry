@@ -15,6 +15,11 @@
     "{dir}/adapter.py",
     "wake"
   ],
+  "working": [
+    "{python}",
+    "{dir}/adapter.py",
+    "working"
+  ],
   "test_session": "session-00000000-0000-4000-8000-000000000001",
   "seen": "dsh 0.2.2-rc.5 (npm), Linux, Node 22, 2026-12-08, with the Roostry build's MCP command in the headless profile. Join: a headless run read its id with `echo $DSH_SESSION_ID` and passed it to hub_join; it joined as its own agent under that id (session-<uuid>). Wake, with the adapter run by hand (ROOSTRY_UNATTENDED=1, ROOSTRY_DSH_BIN, the key in the environment): the closed session was resumed, read its inbox and answered the direct message in Roostry as itself, in under a minute. A second wake while that turn ran was refused as busy (session.lock). Not seen: the hub itself starting the adapter for a real ping (only dry, with tools/test_adapter.py), the key read from a .env file, dsh found on PATH, a session made in dsh's web app, a session whose permission preset asks for approval, Windows, macOS. The label a session joins with was 'dsh' (HUB_HARNESS in the MCP entry); the client name 'dsh-mcp-client' is from dsh's source.",
   "docs": "clientInfo name 'dsh-mcp-client': packages/mcp-client/src/connection.ts; `dsh --profile headless --session-id <id> -`: docs/cli-help.md; the MCP entry in cordis.patch.yml: apps/cli/config/examples/mcp-memory; DSH_SESSION_ID in the model's shell: packages/shell-env/src/index.ts; the key (environment, then <folder>/.env, then $DSH_HOME/.env): packages/bundle/headless/README.md; session.lock held with flock: packages/session-persistence-jsonl/src/lease.ts (github.com/deepseek-ai/deepseek-harness, 0.2.2-rc.5)",

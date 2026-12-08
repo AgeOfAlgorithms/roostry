@@ -22,6 +22,7 @@ your own. Copy `_template/` to start; folders starting with `_` are never used. 
 | `listen` | pull: the command that starts its bridge (the harness starts it; the docs say how) |
 | `install` / `remove` | optional: what it adds to a folder that joins Roostry, and takes out again (`{folder}`); idempotent |
 | `usage` | optional: prints how much of the plan's limits is used (below) |
+| `working` | optional: says which of its sessions are in a turn right now (below) |
 | `title` | optional: the name shown to the user (default: `harness`) |
 | `setup` | optional: the steps the user takes, a list shown numbered in the Connect tab (`{python}` and `{dir}` are filled in; a line that is only a `command` in backticks is shown on its own with a Copy button). Short, current, no build history |
 | `check` | optional: one line on how the user sees that it works |
@@ -65,6 +66,14 @@ Optional: a plan's `resets_text` (the reset as the harness printed it, shown whe
 and `raw` (what the harness's own usage command printed, shown under "What it printed"). Prefer the harness's own
 usage command when it runs from outside **without a model turn** (check the turn count on every run and refuse the
 figures otherwise); the manifest's `usage_label` names that command for the Plan limits button ("Run <label>").
+
+## Working (`working`)
+
+An agent that is not Claude Code shows as working (the green ring) only while it talks to Roostry or after it said so
+with `hub_working`. A harness that records whether a turn is running can say so itself: every 5 s Roostry runs the
+command with `{"sessions": ["<id>", ...]}` on stdin (the ids of its agents heard from in the last week) and reads one
+JSON line: `{"ok": true, "working": ["<id>", ...]}`, the ones in a turn right now. It has 5 s to answer, reads only,
+and starts nothing. An agent that shows as working is not woken.
 
 ## Rules
 

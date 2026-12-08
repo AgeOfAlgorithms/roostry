@@ -1,6 +1,7 @@
 """Roostry adapter for DeepSeek Harness (`dsh`, github.com/deepseek-ai/deepseek-harness). The contract: ../ADAPTERS.md.
 
     adapter.py wake      one wake request on stdin -> one answer line
+    adapter.py working   {"sessions": [ids]} on stdin -> which of them are in a turn right now
 
 With the user's yes for dsh (config.json "wake_unattended": ["dsh-mcp-client"], passed in as ROOSTRY_UNATTENDED=1):
 `dsh --profile headless --session-id <id> -` in the session's own folder, with the message on stdin ("adopt the
@@ -46,16 +47,40 @@ def session_dir(sid):
     return max(found, key=os.path.getmtime) if found else None
 
 
-def session_cwd(sid):
-    """the folder the session works in, from dsh's own index of it
-    ($DSH_HOME/storages/session_projcache/sessions/<id>.json: record.identity.cwd), or None"""
+def record(sid):
+    """dsh's own index of the session ($DSH_HOME/storages/session_projcache/sessions/<id>.json: its record), or {}"""
     try:
         d = json.load(open(os.path.join(dsh_home(), 'storages', 'session_projcache', 'sessions', sid + '.json'),
                            encoding='utf-8'))
-        cwd = ((d.get('record') or {}).get('identity') or {}).get('cwd')
+        r = d.get('record')
     except (OSError, ValueError, AttributeError):
-        return None
+        return {}
+    return r if isinstance(r, dict) else {}
+
+
+def session_cwd(sid):
+    """the folder the session works in (the record's identity.cwd), or None"""
+    cwd = (record(sid).get('identity') or {}).get('cwd')
     return cwd if isinstance(cwd, str) and os.path.isdir(cwd) else None
+
+
+def in_turn(sid):
+    """whether the session is in a turn right now: dsh keeps the index up to date while it runs, and a turn that has
+    started and not ended has rows.turnBoundary.val.openTurnStartSeq set (seen: set during a turn, null after it).
+    A process that died in a turn leaves it set, so a dsh process must also have the session open (session.lock)"""
+    try:
+        val = ((record(sid).get('rows') or {}).get('turnBoundary') or {}).get('val') or {}
+        if val.get('openTurnStartSeq') is None:
+            return False
+    except AttributeError:
+        return False
+    folder = session_dir(sid)
+    return bool(folder) and (in_use(folder) or os.name == 'nt')   # (Windows: no flock to ask; the index alone)
+
+
+def working(req):
+    ids = [s for s in req.get('sessions') or [] if isinstance(s, str) and re.fullmatch(SESSION, s)]
+    return {'ok': True, 'working': [s for s in ids if in_turn(s)]}
 
 
 def in_use(folder):
@@ -135,4 +160,5 @@ def wake(req):
 
 
 if __name__ == '__main__':
-    print(json.dumps(wake(json.loads(sys.stdin.read() or '{}'))))
+    req = json.loads(sys.stdin.read() or '{}')
+    print(json.dumps(working(req) if sys.argv[1:2] == ['working'] else wake(req)))

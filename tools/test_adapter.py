@@ -103,6 +103,17 @@ def main():
             template_ok = '--template' in a and 'does nothing' in (w['error'] or '')
             check('the adapter answers in time, with a mode it says it can do', template_ok or (
                 w['done'] and w['ok'] == 1 and w['mode'] in (spec.get('can') or [])), w)
+        if spec.get('working'):
+            spec['_dir'] = os.path.join(tmp, 'adapters', name)
+            r = subprocess.run(adapters.command(spec, 'working'), cwd=spec['_dir'], env=env, capture_output=True, text=True,
+                               input=json.dumps({'sessions': [conv, 'not a session id']}), timeout=30)
+            try:
+                got = json.loads([x for x in r.stdout.splitlines() if x.strip()][-1])
+            except (IndexError, ValueError):
+                got = {}
+            check('working answers with the sessions that are in a turn, from those it was asked about',
+                  got.get('ok') is True and isinstance(got.get('working'), list) and set(got['working']) <= {conv},
+                  (r.stdout + r.stderr)[-300:])
         for key in ('install', 'remove'):
             if spec.get(key) and not spec.get('install' if key == 'remove' else 'remove'):
                 check('install and remove come together', False, key)
