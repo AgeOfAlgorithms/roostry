@@ -44,7 +44,8 @@ Scheduled tasks (the hub posts the task in #schedules and pings the agent at tho
 the orchestrator sets them from what the user asks for):
     python tools/hub.py schedule <name> "<when>" <what to do ...>    e.g. schedule villagers "weekdays 09:00" check
                                                       the overnight log. <when>: every 5m | every 2h | daily 09:00 |
-                                                      weekdays 18:30 | mon,wed 09:00 | at 17:45 | in 20m | a cron line
+                                                      weekdays 18:30 | mon,wed 09:00 | a cron line; once only: at 17:45 |
+                                                      at 2026-12-24 09:00 | in 20m
     python tools/hub.py schedules                     every schedule: id, who, when, next run, runs
     python tools/hub.py schedule edit <id> "<when>" <what ...>        change one
     python tools/hub.py schedule pause|resume|delete|run <id>
@@ -451,7 +452,7 @@ def main():
     elif c == 'schedules':
         rows = call({'op': 'sched.list'})['items']
         for i in rows:
-            nxt = 'paused' if i['paused'] else 'next %s' % time.strftime('%b %d %H:%M', time.localtime(i['next']))
+            nxt = ('paused' if i['next'] else 'done') if i['paused'] else 'next %s' % time.strftime('%b %d %H:%M', time.localtime(i['next']))
             print('#%d  @%s  %s  (%s; ran %d, skipped %d; by %s)\n     %s' % (
                 i['id'], i['agent'], i['when'], nxt, i['runs'], i['skipped'], i['by'], i['what']))
         print('' if rows else 'no schedules')

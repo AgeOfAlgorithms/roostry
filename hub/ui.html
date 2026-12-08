@@ -248,6 +248,10 @@
   .addrow input[type=text] { flex: 1; min-width: 0; background: var(--panel); color: var(--fg); border: 1px solid var(--line);
                   border-radius: 8px; padding: 8px 10px; font: calc(13px * var(--fs, 1)) Consolas, monospace; }
   .addrow .go { padding: 8px 16px; white-space: nowrap; }
+  .addrow input[type=datetime-local] { min-width: 0; background: var(--panel); color: var(--fg); border: 1px solid var(--line);
+                  border-radius: 8px; padding: 7px 10px; font: calc(13px * var(--fs, 1)) Consolas, monospace; color-scheme: light; }
+  :root[data-tone="dark"] .addrow input[type=datetime-local] { color-scheme: dark; }
+  .addrow input[type=datetime-local]:focus { outline: none; border-color: var(--acc); }
   .empty code { background: var(--bg); border-radius: 4px; padding: 1px 5px; font: calc(12.5px * var(--fs, 1)) Consolas, monospace; }
   /* ---- navigation and chat ---- */
   .nav { display: flex; gap: 4px; margin: -16px -18px 4px; padding: 12px 18px 10px; align-items: center;   /* (frozen: it stays */
@@ -486,7 +490,7 @@
 </style>
 </head>
 <body>
-<div class="nav"><span class="brand" title="Roostry"><svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#164235"/><g transform="translate(8 21) scale(0.9)"><defs><clipPath id="brand-cb"><path d="M 106 43 C 102 34 89 33 84 42 C 74 49 57 59 41 69 C 30 76 19 79 6 78 C 13 84 15 89 10 98 C 27 97 40 93 51 88 C 70 86 88 77 96 60 C 98 54 101 50 106 48 Z"/></clipPath><clipPath id="brand-cn"><path d="M 76 67 C 64 50 45 27 19 12 C 19 24 23 32 29 38 C 23 39 25 49 33 53 C 29 58 35 65 46 69 C 56 72 68 71 76 67 Z"/></clipPath><clipPath id="brand-cf"><path d="M 66 60 C 58 40 62 20 80 6 C 79 15 85 21 84 29 C 90 27 93 33 91 39 C 96 39 96 47 90 53 C 84 58 74 61 66 60 Z"/></clipPath><linearGradient id="brand-neck" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8E5FD8"/><stop offset="1" stop-color="#35B5A6"/></linearGradient></defs><path d="M 66 60 C 58 40 62 20 80 6 C 79 15 85 21 84 29 C 90 27 93 33 91 39 C 96 39 96 47 90 53 C 84 58 74 61 66 60 Z" fill="#9EA3BF"/><path d="M 70 50 C 78 48 86 44 92 38" fill="none" stroke="#3A3E68" stroke-width="4" clip-path="url(#brand-cf)"/><path d="M 66 60 C 58 40 62 20 80 6 C 79 15 85 21 84 29 C 90 27 93 33 91 39 C 96 39 96 47 90 53 C 84 58 74 61 66 60 Z" fill="none" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 106 43 C 102 34 89 33 84 42 C 74 49 57 59 41 69 C 30 76 19 79 6 78 C 13 84 15 89 10 98 C 27 97 40 93 51 88 C 70 86 88 77 96 60 C 98 54 101 50 106 48 Z" fill="#5A5F8F"/><g clip-path="url(#brand-cb)"><path d="M 78 40 C 90 28 108 30 112 44 L 112 52 C 100 50 92 52 84 58 Z" fill="#454A78"/><path d="M 80 50 C 85 47 91 49 93 54 C 94 59 91 65 85 67 C 79 67 76 59 80 50 Z" fill="url(#brand-neck)"/><path d="M 0 74 L 24 74 C 22 84 24 92 20 102 L 0 102 Z" fill="#3A3E68"/></g><path d="M 106 43 C 102 34 89 33 84 42 C 74 49 57 59 41 69 C 30 76 19 79 6 78 C 13 84 15 89 10 98 C 27 97 40 93 51 88 C 70 86 88 77 96 60 C 98 54 101 50 106 48 Z" fill="none" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 87.5 37 L 85 32.5 L 90.5 35.5 L 90.5 31 L 94 35" fill="#454A78" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 76 67 C 64 50 45 27 19 12 C 19 24 23 32 29 38 C 23 39 25 49 33 53 C 29 58 35 65 46 69 C 56 72 68 71 76 67 Z" fill="#C3C7DA"/><g clip-path="url(#brand-cn)" fill="none" stroke="#3A3E68" stroke-width="4.5"><path d="M 30 47 C 42 58 58 62 74 58"/><path d="M 34 60 C 46 68 60 70 76 66"/></g><path d="M 76 67 C 64 50 45 27 19 12 C 19 24 23 32 29 38 C 23 39 25 49 33 53 C 29 58 35 65 46 69 C 56 72 68 71 76 67 Z" fill="none" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 105 42.5 L 116.5 45.5 C 118 47.5 116 50 113 49.5 L 105 48.5 Z" fill="#70757F" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 112 46 L 116.5 45.6 C 117.6 47.4 116 49.6 113 49.4 Z" fill="#4B4F59"/><ellipse cx="106.5" cy="43.6" rx="2.6" ry="1.7" fill="#E6E8F0"/><circle cx="96.5" cy="42.5" r="4.2" fill="#F28C28" stroke="#F5F2EB" stroke-width="0.9"/><circle cx="96.9" cy="42.5" r="2.4" fill="#15172E"/><circle cx="97.8" cy="41.5" r="0.8" fill="#FFFFFF"/></g></svg></span><button id="nav-queue">Queue</button><button id="nav-chat">Chat<span class="badge" id="nav-badge" hidden></span></button><button id="nav-schedules">Schedules</button><button id="nav-overview">Overview</button><button id="nav-library">Library</button><button id="nav-folders">Connect</button><button id="nav-settings">Settings</button></div>
+<div class="nav"><span class="brand" title="Roostry"><svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#164235"/><g transform="translate(8 21) scale(0.9)"><defs><clipPath id="brand-cb"><path d="M 106 43 C 102 34 89 33 84 42 C 74 49 57 59 41 69 C 30 76 19 79 6 78 C 13 84 15 89 10 98 C 27 97 40 93 51 88 C 70 86 88 77 96 60 C 98 54 101 50 106 48 Z"/></clipPath><clipPath id="brand-cn"><path d="M 76 67 C 64 50 45 27 19 12 C 19 24 23 32 29 38 C 23 39 25 49 33 53 C 29 58 35 65 46 69 C 56 72 68 71 76 67 Z"/></clipPath><clipPath id="brand-cf"><path d="M 66 60 C 58 40 62 20 80 6 C 79 15 85 21 84 29 C 90 27 93 33 91 39 C 96 39 96 47 90 53 C 84 58 74 61 66 60 Z"/></clipPath><linearGradient id="brand-neck" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8E5FD8"/><stop offset="1" stop-color="#35B5A6"/></linearGradient></defs><path d="M 66 60 C 58 40 62 20 80 6 C 79 15 85 21 84 29 C 90 27 93 33 91 39 C 96 39 96 47 90 53 C 84 58 74 61 66 60 Z" fill="#9EA3BF"/><path d="M 70 50 C 78 48 86 44 92 38" fill="none" stroke="#3A3E68" stroke-width="4" clip-path="url(#brand-cf)"/><path d="M 66 60 C 58 40 62 20 80 6 C 79 15 85 21 84 29 C 90 27 93 33 91 39 C 96 39 96 47 90 53 C 84 58 74 61 66 60 Z" fill="none" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 106 43 C 102 34 89 33 84 42 C 74 49 57 59 41 69 C 30 76 19 79 6 78 C 13 84 15 89 10 98 C 27 97 40 93 51 88 C 70 86 88 77 96 60 C 98 54 101 50 106 48 Z" fill="#5A5F8F"/><g clip-path="url(#brand-cb)"><path d="M 78 40 C 90 28 108 30 112 44 L 112 52 C 100 50 92 52 84 58 Z" fill="#454A78"/><path d="M 80 50 C 85 47 91 49 93 54 C 94 59 91 65 85 67 C 79 67 76 59 80 50 Z" fill="url(#brand-neck)"/><path d="M 0 74 L 24 74 C 22 84 24 92 20 102 L 0 102 Z" fill="#3A3E68"/></g><path d="M 106 43 C 102 34 89 33 84 42 C 74 49 57 59 41 69 C 30 76 19 79 6 78 C 13 84 15 89 10 98 C 27 97 40 93 51 88 C 70 86 88 77 96 60 C 98 54 101 50 106 48 Z" fill="none" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 87.5 37 L 85 32.5 L 90.5 35.5 L 90.5 31 L 94 35" fill="#454A78" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 76 67 C 64 50 45 27 19 12 C 19 24 23 32 29 38 C 23 39 25 49 33 53 C 29 58 35 65 46 69 C 56 72 68 71 76 67 Z" fill="#C3C7DA"/><g clip-path="url(#brand-cn)" fill="none" stroke="#3A3E68" stroke-width="4.5"><path d="M 30 47 C 42 58 58 62 74 58"/><path d="M 34 60 C 46 68 60 70 76 66"/></g><path d="M 76 67 C 64 50 45 27 19 12 C 19 24 23 32 29 38 C 23 39 25 49 33 53 C 29 58 35 65 46 69 C 56 72 68 71 76 67 Z" fill="none" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 105 42.5 L 116.5 45.5 C 118 47.5 116 50 113 49.5 L 105 48.5 Z" fill="#70757F" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 112 46 L 116.5 45.6 C 117.6 47.4 116 49.6 113 49.4 Z" fill="#4B4F59"/><ellipse cx="106.5" cy="43.6" rx="2.6" ry="1.7" fill="#E6E8F0"/><circle cx="96.5" cy="42.5" r="4.2" fill="#F28C28" stroke="#F5F2EB" stroke-width="0.9"/><circle cx="96.9" cy="42.5" r="2.4" fill="#15172E"/><circle cx="97.8" cy="41.5" r="0.8" fill="#FFFFFF"/></g></svg></span><button id="nav-chat">Chat<span class="badge" id="nav-badge" hidden></span></button><button id="nav-schedules">Schedules</button><button id="nav-queue">Queue</button><button id="nav-overview">Overview</button><button id="nav-library">Library</button><button id="nav-folders">Connect</button><button id="nav-settings">Settings</button></div>
 <div id="view-queue">
 <div class="banner"><div class="dot" id="dot"></div><div><div class="head" id="head">Connecting…</div>
   <div class="sub" id="sub"></div></div></div>
@@ -537,12 +541,14 @@
     a listening session wakes at once; a closed one is woken by its app where you switched that on (Connect), else it gets it
     at its next turn. A session woken in the background can read and post in Roostry, and run only the commands its folder's
     own settings allow without asking (a task that runs a script needs an allow rule for it there). As often as every
-    minute. If the last one is still unread, that run is skipped (Run now wakes the agent for it again). You can also just ask Ami in chat ("have villagers check the overnight log every weekday at 9").</div>
+    minute, or once at a date and time. If the last one is still unread, that run is skipped (Run now wakes the agent for it again). You can also just ask Ami in chat ("have villagers check the overnight log every weekday at 9").</div>
   <div class="addrow" style="flex-wrap:wrap;margin-top:14px"><select id="sc-agent" aria-label="Agent"></select>
-    <input type="text" id="sc-when" style="flex:0 1 230px" placeholder="every 30m · daily 09:00 · at 17:45" aria-label="When">
+    <select id="sc-kind" aria-label="How often"><option value="repeat">Repeating</option><option value="once">Once</option></select>
+    <input type="text" id="sc-when" style="flex:0 1 230px" placeholder="every 30m · daily 09:00 · weekdays 18:30" aria-label="When">
+    <input type="datetime-local" id="sc-at" style="flex:0 1 230px" aria-label="Date and time" hidden>
     <input type="text" id="sc-what" style="flex:2 1 300px" placeholder="What to do" aria-label="What to do">
     <button class="go" id="sc-add">Add</button><button id="sc-cancel" hidden>Cancel</button></div>
-  <div class="dim" id="sc-preview" style="min-height:20px;margin:8px 2px 0;font-size:calc(12.5px * var(--fs, 1))">When: every 5m, every 2h, daily 09:00, weekdays 18:30, mon,wed,fri 09:00, at 17:45, at 2026-12-24 09:00, in 20m, or a cron line (*/15 * * * *).</div>
+  <div class="dim" id="sc-preview" style="min-height:20px;margin:8px 2px 0;font-size:calc(12.5px * var(--fs, 1))"></div>
   <div class="tablewrap" id="sc-list" style="margin-top:12px"></div>
 </div>
 <div id="view-library" hidden>
@@ -879,9 +885,9 @@ tick(); setInterval(tick, 1000);
 // ------------------------------------------------------------------------------------------------ chat
 const chat = {room: +localStorage.getItem('room') || 0, last: 0, rooms: [], agents: [], prev: null, searching: false,
               loaded: false};
-const VIEWS = ['queue', 'chat', 'schedules', 'overview', 'library', 'folders', 'settings'];   // (#chat/<room> opens a room by name)
+const VIEWS = ['chat', 'schedules', 'queue', 'overview', 'library', 'folders', 'settings'];   // (#chat/<room> opens a room by name)
 const hashView = location.hash.slice(1).split('/')[0], hashRoom = decodeURIComponent(location.hash.split('/')[1] || '');
-let view = VIEWS.includes(hashView) ? hashView : (localStorage.getItem('view') || 'queue');
+let view = VIEWS.includes(hashView) ? hashView : (localStorage.getItem('view') || 'chat');
 if (location.hash.startsWith('#chat:')) chat.room = +location.hash.slice(6);
 function setView(v) {
   view = v; localStorage.setItem('view', v);
@@ -1801,36 +1807,49 @@ async function loadSchedules() {
       h('td', {class: 'nowrap dim'}, i.id),
       h('td', {class: 'nowrap'}, h('span', {class: 'who' + (i.boss ? ' pipname' : ''), onclick: () => openAgent(i.agent_id)}, '@' + i.agent)),
       h('td', {class: 'nowrap'}, i.when),
-      h('td', {class: 'nowrap'}, i.paused ? (i.next ? 'paused' : 'done') : stamp(i.next) + '  \u00b7  ' + inText(i.in)),
+      h('td', {class: 'nowrap'}, i.paused ? (i.next ? 'paused' : i.runs ? 'done' : 'missed') : stamp(i.next) + '  \u00b7  ' + inText(i.in)),
       h('td', {class: 'nowrap'}, i.runs + (i.skipped ? ' (' + i.skipped + ' skipped)' : '')),
       h('td', {class: 'job'}, i.what),
       h('td', {class: 'nowrap dim'}, i.by),
       h('td', {class: 'nowrap'}, btn('Run now', () => act(i, 'run'), 'Send it now (the schedule keeps its times)'), ' ',
         i.next ? btn(i.paused ? 'Resume' : 'Pause', () => act(i, i.paused ? 'resume' : 'pause')) : null, ' ',
-        btn('Edit', () => { scEdit = i.id; $('sc-agent').value = i.agent; $('sc-when').value = i.spec; $('sc-what').value = i.what;
+        btn('Edit', () => { scEdit = i.id; $('sc-agent').value = i.agent; $('sc-what').value = i.what;
+          scKind(i.once ? 'once' : 'repeat'); if (i.once) $('sc-at').value = scLocal(i.next || Date.now() / 1000 + 3600); else $('sc-when').value = i.spec;
           $('sc-add').textContent = 'Save #' + i.id; $('sc-cancel').hidden = false; scPreview(); $('sc-what').focus(); }), ' ',
         btn('Delete', () => act(i, 'delete'))))))]
     : [h('div', {class: 'hint', style: 'padding:6px 2px'}, 'No schedules yet.')]);
 }
-function scReset() { scEdit = null; $('sc-when').value = ''; $('sc-what').value = ''; $('sc-add').textContent = 'Add'; $('sc-cancel').hidden = true; }
+const SC_HINT = {repeat: 'When: every 5m, every 2h, daily 09:00, weekdays 18:30, mon,wed,fri 09:00, or a cron line (*/15 * * * *). For one run only, choose Once.',
+  once: 'Runs one time at the date and time you pick, then stays in the list as done.'};
+const scLocal = ts => { const d = new Date(ts * 1000), p = n => String(n).padStart(2, '0');       // (what a datetime-local field takes)
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); };
+const scWhen = () => $('sc-kind').value === 'once' ? ($('sc-at').value ? 'at ' + $('sc-at').value.replace('T', ' ') : '') : $('sc-when').value.trim();
+function scKind(k) {
+  $('sc-kind').value = k; $('sc-when').hidden = k === 'once'; $('sc-at').hidden = k !== 'once';
+  if (k === 'once' && !$('sc-at').value) $('sc-at').value = scLocal(Date.now() / 1000 + 3600);
+  $('sc-preview').style.color = ''; $('sc-preview').textContent = SC_HINT[k];
+}
+function scReset() { scEdit = null; $('sc-when').value = ''; $('sc-at').value = ''; $('sc-what').value = ''; $('sc-add').textContent = 'Add'; $('sc-cancel').hidden = true; scKind($('sc-kind').value); }
 async function scPreview() {
-  const w = $('sc-when').value.trim(), out = $('sc-preview');
-  if (!w) { out.style.color = ''; return; }
+  const w = scWhen(), out = $('sc-preview');
+  if (!w) { out.style.color = ''; out.textContent = SC_HINT[$('sc-kind').value]; return; }
   const r = await (await fetch('/api/schedules/preview?when=' + encodeURIComponent(w))).json();
   out.style.color = r.ok ? '' : 'var(--bad)';
   out.textContent = r.ok ? r.when + '  \u2014  next: ' + r.runs.map(stamp).join(', ') : r.error;
 }
-$('sc-when').oninput = () => { clearTimeout(scTimer); scTimer = setTimeout(scPreview, 250); };
+$('sc-when').oninput = $('sc-at').oninput = () => { clearTimeout(scTimer); scTimer = setTimeout(scPreview, 250); };
+$('sc-kind').onchange = () => { scKind($('sc-kind').value); scPreview(); };
+scKind('repeat');
 $('sc-cancel').onclick = scReset;
 $('sc-add').onclick = async () => {
-  const body = {id: scEdit, agent: $('sc-agent').value, when: $('sc-when').value.trim(), what: $('sc-what').value.trim()};
-  if (!body.when) { $('sc-when').focus(); return; }
+  const body = {id: scEdit, agent: $('sc-agent').value, when: scWhen(), what: $('sc-what').value.trim()};
+  if (!body.when) { $($('sc-kind').value === 'once' ? 'sc-at' : 'sc-when').focus(); return; }
   if (!body.what) { $('sc-what').focus(); return; }
   const r = await post('/api/schedules/save', body);
   if (!r.ok) { $('sc-preview').style.color = 'var(--bad)'; $('sc-preview').textContent = r.error; return; }
   scReset(); $('sc-preview').style.color = ''; $('sc-preview').textContent = 'Saved.'; loadSchedules();
 };
-$('sc-what').onkeydown = $('sc-when').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('sc-add').click(); } };
+$('sc-what').onkeydown = $('sc-when').onkeydown = $('sc-at').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('sc-add').click(); } };
 setInterval(() => { if (view === 'schedules' && !document.hidden) loadSchedules(); }, 3000);
 
 // editing a room
