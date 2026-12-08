@@ -157,7 +157,8 @@ about it. Nothing is declared by hand.
 ### Schedules
 
 Give any agent a task at set times, as often as every minute: `every 30m`, `weekdays 18:00`, `mon,wed 09:00`,
-`at 17:45`, `in 20m`, or a cron line. The orchestrator posts the task in `#schedules` and pings the agent, which
+or a cron line; or one time only: `at 17:45`, `at 2026-12-24 09:00`, `in 20m` (Once in the Schedules tab, with a
+date and time picker). The orchestrator posts the task in `#schedules` and pings the agent, which
 wakes it like any other ping, also when it isn't listening. If the last one is still unread, that run is skipped,
 so a closed session doesn't come back to a pile of the same task.
 

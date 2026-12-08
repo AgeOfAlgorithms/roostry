@@ -9,7 +9,8 @@ not come back to a pile of the same task. A schedule for Ami follows the role, w
 When, as text (`describe` gives it back in words):
     every 5m | every 2h | every 1d | every minute | every hour     (at least one minute)
     daily 09:00 | weekdays 18:30 | weekends 10:00 | mon,wed,fri 09:00 | mon-fri 08:00,12:00
-    at 17:45 | at 2026-12-24 09:00 | in 20m | in 2h                (once)
+    at 17:45 | at 2026-12-24 09:00 | in 20m | in 2h                (once: kept as the date and time it comes to, so
+                                                                    it runs one time and is then shown as done)
     */15 * * * *                                                    (cron: minute hour day month weekday, 0 = Sunday)
 """
 import datetime as dt
@@ -76,15 +77,18 @@ def parse(spec, now=None):
     m = re.fullmatch(r'in (\d+) ?([a-z]+)', s)
     if m and m.group(2) in UNITS:
         return {'once': now + int(m.group(1)) * UNITS[m.group(2)]}
-    m = re.fullmatch(r'(?:once )?at (?:(\d{4}-\d{2}-\d{2}) )?(\d{1,2}):(\d{2})', s)
-    if m:
-        hh, mm = int(m.group(2)), int(m.group(3))
-        if hh > 23 or mm > 59:
+    m = re.fullmatch(r'(?:once )?(?:at |on )?(?:(\d{4}-\d{2}-\d{2})(?: at |t| ))?(\d{1,2}):(\d{2})(?::(\d{2}))?', s)
+    if m and (m.group(1) or s.startswith(('once ', 'at '))):
+        hh, mm, ss = int(m.group(2)), int(m.group(3)), int(m.group(4) or 0)
+        if hh > 23 or mm > 59 or ss > 59:
             raise ValueError('not a time of day')
         if m.group(1):
-            t = dt.datetime.strptime(m.group(1), '%Y-%m-%d').replace(hour=hh, minute=mm)
+            try:
+                t = dt.datetime.strptime(m.group(1), '%Y-%m-%d').replace(hour=hh, minute=mm, second=ss)
+            except ValueError:
+                raise ValueError('"%s" is not a date' % m.group(1))
         else:
-            t = dt.datetime.fromtimestamp(now).replace(hour=hh, minute=mm, second=0, microsecond=0)
+            t = dt.datetime.fromtimestamp(now).replace(hour=hh, minute=mm, second=ss, microsecond=0)
             if t.timestamp() <= now:
                 t += dt.timedelta(days=1)
         return {'once': t.timestamp()}
@@ -152,7 +156,8 @@ def describe(spec):
                 return 'every %s' % unit if k == 1 else 'every %d %ss' % (k, unit)
     if 'once' in p:
         t = dt.datetime.fromtimestamp(p['once'])
-        return 'once, %s %d %s' % (t.strftime('%b'), t.day, t.strftime('%H:%M'))
+        return 'once, %s %d %s%s' % (t.strftime('%b'), t.day, '' if t.year == dt.datetime.now().year else '%d ' % t.year,
+                                     t.strftime('%H:%M'))
     if p.get('times'):
         d = p['days']
         days = ('every day' if len(d) == 7 else 'weekdays' if d == set(range(5)) else 'weekends' if d == {5, 6}
@@ -195,6 +200,8 @@ class Sched:
         nxt = next_run(p, time.time())
         if nxt is None:
             return None, 'that time is over already'
+        if 'once' in p:                                  # ("in 20m" and "at 17:45" mean a moment: keep the moment, or
+            spec = time.strftime('at %Y-%m-%d %H:%M:%S', time.localtime(nxt))      # reading them again later moves it)
         if sid:
             if not self.db.execute('SELECT 1 FROM schedules WHERE id=?', (sid,)).fetchone():
                 return None, 'no schedule #%s' % sid
@@ -220,7 +227,7 @@ class Sched:
             except ValueError:
                 nxt = None
             if nxt is None:
-                return 'that schedule has nothing left to run'
+                return 'that schedule has nothing left to run (edit it to give it a new time)'
             self.db.execute('UPDATE schedules SET paused=0, next=? WHERE id=?', (nxt, sid))
         elif act == 'run':
             self.deliver(sid, force=True)
@@ -235,7 +242,7 @@ class Sched:
                 'SELECT id, agent, what, spec, next, last, runs, skipped, by, created, paused FROM schedules ORDER BY id'):
             out.append({'id': sid, 'agent': chat.handle(agent), 'agent_id': agent, 'boss': agent == BOSS,
                         'what': what, 'spec': spec, 'when': describe(spec), 'next': nxt, 'in': (nxt - now) if nxt else None,
-                        'last': last, 'runs': runs, 'skipped': skipped, 'paused': bool(paused) or nxt is None,
+                        'once': describe(spec).startswith('once'), 'last': last, 'runs': runs, 'skipped': skipped, 'paused': bool(paused) or nxt is None,
                         'by': 'you' if by == 'user' else chat.handle(by) if by else '?'})
         return out
 
@@ -258,7 +265,7 @@ class Sched:
             'SELECT agent, what, spec, next, last_msg, runs FROM schedules WHERE id=?', (sid,)).fetchone()
         p = parse(spec)
         if not force:                                    # (the next time; a hub that was down skips what it missed)
-            later = next_run(p, max(now, nxt or now) if 'every' not in p else nxt)
+            later = None if 'once' in p else next_run(p, max(now, nxt or now) if 'every' not in p else nxt)
             while later is not None and later <= now:
                 later = next_run(p, later)
             self.db.execute('UPDATE schedules SET next=? WHERE id=?', (later, sid))

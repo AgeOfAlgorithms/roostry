@@ -513,6 +513,25 @@ out = hub(A, 'schedule', 'pause', '2')
 check('a schedule pauses', json.loads(http('/api/schedules')[1])['items'][1]['paused'], out)
 st, body = http('/api/schedules/preview?when=' + urllib.request.quote('mon,wed 17:30'))
 check('the window previews the next runs', json.loads(body)['ok'] and len(json.loads(body)['runs']) == 3, body)
+out = hub(A, 'schedule', 'bbbbbbbb', 'in 20m', 'look at the build once')
+once = [i for i in json.loads(http('/api/schedules')[1])['items'] if i['what'] == 'look at the build once'][0]
+check('a one-time schedule is kept as the date and time it comes to', once['once'] and once['spec'].startswith('at 20')
+      and once['when'].startswith('once, ') and 1100 < once['next'] - time.time() <= 1200, (out, once))
+db = __import__('sqlite3').connect(os.path.join(TMP, 'hub.db'))
+db.execute('UPDATE schedules SET next=?, spec=? WHERE id=?', (time.time() - 1, time.strftime(
+    'at %Y-%m-%d %H:%M:%S', time.localtime(time.time() - 1)), once['id']))
+db.commit()
+db.close()
+time.sleep(3)
+once = [i for i in json.loads(http('/api/schedules')[1])['items'] if i['id'] == once['id']][0]
+check('a one-time schedule runs one time and is then done', once['runs'] == 1 and once['next'] is None and once['paused']
+      and 'build once' in hub(B, 'inbox'), once)
+out = hub(A, 'schedule', 'resume', str(once['id']))
+check('a one-time schedule that is over does not start again', 'nothing left' in out, out)
+st, body = http('/api/schedules/preview?when=' + urllib.request.quote('at 2031-03-04 05:06'))
+check('a date and time from the window is understood, and runs once', json.loads(body)['ok'] and len(json.loads(body)['runs']) == 1
+      and json.loads(body)['when'] == 'once, Mar 4 2031 05:06', body)
+hub(A, 'schedule', 'delete', str(once['id']))
 hub(A, 'schedule', 'delete', '1')
 check('a schedule is deleted', len(json.loads(http('/api/schedules')[1])['items']) == 1)
 db = __import__('sqlite3').connect(os.path.join(TMP, 'hub.db'))

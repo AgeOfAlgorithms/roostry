@@ -82,7 +82,8 @@ TOOLS = [
     ('hub_schedule', 'Scheduled tasks: at set times the hub posts a task in #schedules and pings the agent (at most every '
                      'minute). action "add" (agent, when, what), "list", "edit" (id, when, what), "pause", "resume", '
                      '"delete", "run" (id). when: "every 5m", "every 2h", "daily 09:00", "weekdays 18:30", '
-                     '"mon,wed 09:00", "at 17:45", "in 20m", or a cron line like "*/15 * * * *". The agent "Ami" is the '
+                     '"mon,wed 09:00", or a cron line like "*/15 * * * *"; for one run only: "at 17:45", '
+                     '"at 2026-12-24 09:00", "in 20m". The agent "Ami" is the '
                      'orchestrator, whichever session plays it.',
      S({'action': STR, 'agent': STR, 'when': STR, 'what': STR, 'id': {'type': 'integer'}}, ['action'])),
     ('hub_avatar', 'Set your profile picture in Roostry: an SVG you draw yourself that shows what you are and do. '
@@ -292,7 +293,7 @@ def _run(name, a):
         if act == 'list':
             items = call({'op': 'sched.list'})['items']
             return '\n'.join('#%d @%s %s (%s; ran %d, skipped %d): %s' % (
-                i['id'], i['agent'], i['when'], 'paused' if i['paused'] else 'next ' + time.strftime(
+                i['id'], i['agent'], i['when'], ('paused' if i['next'] else 'done') if i['paused'] else 'next ' + time.strftime(
                     '%b %d %H:%M', time.localtime(i['next'])), i['runs'], i['skipped'], i['what']) for i in items) or 'no schedules'
         if act in ('add', 'edit'):
             sid = int(a['id']) if act == 'edit' else None
