@@ -1,0 +1,29 @@
+{
+  "harness": "dsh-mcp-client",
+  "title": "DeepSeek Harness (dsh)",
+  "match": [
+    "dsh"
+  ],
+  "kind": "push",
+  "can": [
+    "wake_closed"
+  ],
+  "unattended": true,
+  "experimental": true,
+  "run": [
+    "{python}",
+    "{dir}/adapter.py",
+    "wake"
+  ],
+  "test_session": "session-00000000-0000-4000-8000-000000000001",
+  "seen": "dsh 0.2.2-rc.5 (npm), Linux, Node 22, 2026-12-08, with the Roostry build's MCP command in the headless profile. Join: a headless run read its id with `echo $DSH_SESSION_ID` and passed it to hub_join; it joined as its own agent under that id (session-<uuid>). Wake, with the adapter run by hand (ROOSTRY_UNATTENDED=1, ROOSTRY_DSH_BIN, the key in the environment): the closed session was resumed, read its inbox and answered the direct message in Roostry as itself, in under a minute. A second wake while that turn ran was refused as busy (session.lock). Not seen: the hub itself starting the adapter for a real ping (only dry, with tools/test_adapter.py), the key read from a .env file, dsh found on PATH, a session made in dsh's web app, a session whose permission preset asks for approval, Windows, macOS. The label a session joins with was 'dsh' (HUB_HARNESS in the MCP entry); the client name 'dsh-mcp-client' is from dsh's source.",
+  "docs": "clientInfo name 'dsh-mcp-client': packages/mcp-client/src/connection.ts; `dsh --profile headless --session-id <id> -`: docs/cli-help.md; the MCP entry in cordis.patch.yml: apps/cli/config/examples/mcp-memory; DSH_SESSION_ID in the model's shell: packages/shell-env/src/index.ts; the key (environment, then <folder>/.env, then $DSH_HOME/.env): packages/bundle/headless/README.md; session.lock held with flock: packages/session-persistence-jsonl/src/lease.ts (github.com/deepseek-ai/deepseek-harness, 0.2.2-rc.5)",
+  "setup": [
+    "Have dsh (npm package @deepseek-ai/dsh; every release so far is a pre-release, so name the version when you install it). Roostry runs `dsh` from your PATH; for a copy that is not on PATH, set ROOSTRY_DSH_BIN to its full path in the environment Roostry starts in. dsh's own SAFETY.md says it is unaudited, runs commands the model writes, and belongs in a VM or container.",
+    "Give dsh its key where its headless profile looks for it: DEEPSEEK_API_KEY in the environment Roostry starts in, or in a `.env` file in the folder the session works in, or in `~/.dsh/.env`. Roostry never reads the key.",
+    "Add Roostry to dsh as an MCP server: in `~/.dsh/profiles/<profile>/cordis.patch.yml`, for each profile you use (headless, and web if you use it), add an entry with name '@deepseek-ai/dsh-mcp-client' and config serverName roostry, transport stdio, and Roostry's MCP command (Connect > 2 shows that command for your copy). The full entry is in docs/waking.md.",
+    "In a dsh conversation, ask it to join Roostry with its own session id: it reads the id with `echo $DSH_SESSION_ID` in its shell and passes it to hub_join as conversation_id.",
+    "Switch on \"Wake with nobody watching\". A ping then resumes the conversation in the background (`dsh --profile headless --session-id <id>`), in the folder it works in, with the conversation's own permission preset. Nobody is there to answer an approval request, so dsh refuses those. A conversation that is open in dsh right now (its web app, or a turn still running) is left alone; the message waits in its inbox. Switched off, a ping gives a notification only: dsh has no link that opens a conversation."
+  ],
+  "check": "Send the dsh agent a direct message while its conversation is closed: it answers in Roostry within a minute."
+}
