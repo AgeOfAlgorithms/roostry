@@ -34,6 +34,8 @@ import adapters
 DELAY = 3.0             # (a listener that is just re-arming - after a hub restart, a hook between turns - gets this long)
 ACK_SECS = 10.0
 COOLDOWN = 300.0
+WORK_EVERY = 5.0        # (how often adapters with a `working` command are asked which sessions are in a turn)
+WORK_SEEN = 7 * 86400   # (only agents heard from this recently are asked about)
 WAKE_WHY = ('dm', 'mention', 'everyone', 'default', 'schedule')   # (schedule: a scheduled task's run - it
 #  never reached an agent that was not listening before, 2026-12-04)
 APP_ID = 'Roostry.Hub'
@@ -161,6 +163,41 @@ class Wake:
             return json.loads(lines[-1]) if lines else {'ok': False, 'error': err.decode('utf-8', 'replace')[-300:]}
         except Exception as e:
             return {'ok': False, 'error': 'adapter %s: %s' % (req['harness'], e)}
+
+    async def watch_working(self):
+        """adapters with a `working` command are asked every WORK_EVERY which of their sessions are in a turn right
+        now: an agent that is not Claude Code shows as working only while it talks to the hub, and a turn that runs
+        its own tools for minutes does not (seen with dsh, 2026-12-08)"""
+        while True:
+            await asyncio.sleep(WORK_EVERY)
+            try:
+                await self.ask_working()
+            except Exception as e:
+                self.log('working: %s' % e)
+
+    async def ask_working(self):
+        specs = [s for s in adapters.load(self.dirs) if s.get('working')]
+        if not specs:
+            return
+        rows = self.db.execute("SELECT agent, harness FROM agents WHERE agent LIKE 'ext:%' AND harness != '' AND "
+                               "last > ?", (time.time() - WORK_SEEN,)).fetchall()
+        for spec in specs:
+            mine = {a.split('#', 1)[1]: a for a, h in rows if '#' in a and adapters.answers(spec, h)}
+            if not mine:
+                continue
+            p = await asyncio.create_subprocess_exec(*adapters.command(spec, 'working'), stdin=subprocess.PIPE,
+                                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=spec['_dir'],
+                                                     **({'creationflags': 0x08000000} if os.name == 'nt' else {}))
+            try:
+                out, _ = await asyncio.wait_for(p.communicate(json.dumps({'sessions': sorted(mine)}).encode()), WORK_EVERY)
+            except asyncio.TimeoutError:
+                p.kill()
+                continue
+            lines = [x for x in out.decode('utf-8', 'replace').splitlines() if x.strip()]
+            got = json.loads(lines[-1]) if lines else {}
+            for s in (got.get('working') or []) if got.get('ok') else []:
+                if s in mine:
+                    self.chat.in_turn[mine[s]] = time.time()
 
     async def usage(self, max_age=300, harness=None):
         """the adapters' usage reports (kept for 5 minutes: some run the harness's own usage command, which takes

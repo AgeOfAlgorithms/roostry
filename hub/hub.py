@@ -786,8 +786,10 @@ async def serve():
     hub.db.commit()
     Monitor(hub).start()
     log('hub up on port %d (http %d), pid %d%s' % (PORT, HTTP, os.getpid(), ', window' if WINDOW else ''))
+    watch = asyncio.create_task(hub.chat.waker.watch_working())    # (kept: a task nobody holds can be collected)
     async with srv:
         await hub.pump()
+    watch.cancel()
 
 
 # --------------------------------------------------------------------------------------------------------- window

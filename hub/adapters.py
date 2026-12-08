@@ -11,6 +11,7 @@ with an `adapter.json` manifest; adapters/ADAPTERS.md is the contract and adapte
      "listen": ["{python}", "{dir}/adapter.py", "listen"],    pull: how its bridge is started (by the harness)
      "install": [... "install", "{folder}"], "remove": [... "remove", "{folder}"],   optional: a joined folder
      "usage": ["{python}", "{dir}/adapter.py", "usage"],      optional: how much of the plan's limits is used
+     "working": ["{python}", "{dir}/adapter.py", "working"],  optional: which of its sessions are in a turn right now
      "unattended": true | [...],          starts a turn with nobody watching (true: all it does; a list: those
                                           capabilities): only for harnesses the user allowed (config.json
                                           "wake_unattended": [harness, ...]); the adapter is told by
@@ -73,10 +74,15 @@ def find(dirs, harness):
     if not harness:
         return None
     for spec in load(dirs):
-        if harness == spec['harness'] or any(harness == m or (m.endswith('*') and harness.startswith(m[:-1]))
-                                             for m in spec.get('match') or []):   # ('name-*': a prefix)
+        if answers(spec, harness):
             return spec
     return None
+
+
+def answers(spec, harness):
+    """is this the adapter for agents with this label?"""
+    return harness == spec['harness'] or any(harness == m or (m.endswith('*') and harness.startswith(m[:-1]))
+                                             for m in spec.get('match') or [])   # ('name-*': a prefix)
 
 
 def command(spec, key, folder=''):
