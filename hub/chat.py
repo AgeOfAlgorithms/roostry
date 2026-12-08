@@ -430,6 +430,15 @@ class Chat:
                             (str(name).lstrip('#'),)).fetchone()
         return r and {'id': r[0], 'name': r[1], 'topic': r[2], 'kind': r[3]}
 
+    def is_in(self, agent, room_id):
+        """is this agent a member of the room? What an agent may read, search, list, post in or invite into is its
+        own rooms and no others (the user's rule, 2026-12-08). An agent gets into a room by an invitation from a
+        member or the user, by opening the room, by a direct message, by #general (every agent), or by holding the
+        orchestrator role, which has a seat in every room. Not a wall against a process that goes around the hub:
+        the page's local route and the database file are open to every process of this OS user."""
+        return agent == 'user' or bool(self.db.execute('SELECT 1 FROM members WHERE room=? AND agent=?',
+                                                       (room_id, agent)).fetchone())
+
     def join(self, room_id, agent, caught_up=False):
         top = self.db.execute('SELECT COALESCE(MAX(id), 0) FROM messages WHERE room=?', (room_id,)).fetchone()[0]
         self.db.execute('INSERT OR IGNORE INTO members (room, agent, joined, last_read) VALUES (?,?,?,?)',
@@ -503,7 +512,7 @@ class Chat:
             return None                                        # (#asks itself: made by ask() if it is not there yet)
         if name:
             r = self.room(name) or self.room('dm:' + str(name).lstrip('#'))
-            if r and not self.is_kicked(r['id'], agent):
+            if r and not self.is_kicked(r['id'], agent) and self.is_in(agent, r['id']):
                 return r
         last = self.db.execute('SELECT m.room FROM inbox i JOIN messages m ON m.id=i.msg JOIN rooms r ON r.id=m.room '
                                "WHERE i.agent=? AND m.ts>? AND r.name NOT IN ('asks', 'schedules') ORDER BY i.id DESC "
@@ -915,11 +924,15 @@ class Chat:
         self.db.executemany('UPDATE inbox SET read=? WHERE id=?', [(time.time(), i['inbox']) for i in items])
         self.db.commit()
 
-    def search(self, q, n=20):
+    def search(self, q, n=20, agent='user'):
+        """messages with these words, newest first: for an agent only from the rooms it is in"""
+        own = '' if agent == 'user' else 'AND m.room IN (SELECT room FROM members WHERE agent=?) '
         try:
             rows = self.db.execute('SELECT m.id, m.room, m.author, m.name, m.kind, m.text, m.ts, r.name FROM msg_fts f '
                                    'JOIN messages m ON m.id=f.rowid JOIN rooms r ON r.id=m.room WHERE msg_fts MATCH ? '
-                                   'ORDER BY m.id DESC LIMIT ?', ('"' + str(q).replace('"', '""') + '"', n)).fetchall()
+                                   + own + 'ORDER BY m.id DESC LIMIT ?',
+                                   ('"' + str(q).replace('"', '""') + '"',) + (() if agent == 'user' else (agent,)) + (n,)
+                                   ).fetchall()
         except Exception:
             return []
         return [dict(self.view(r[:7]), room_name=r[7]) for r in rows]
@@ -938,22 +951,27 @@ class Chat:
                     msg[k] = unmangle(msg[k])
 
         def need_room(create_dm=False):
+            """the room named, if the caller is in it. A room it is not in is answered like one that does not exist,
+            so a refusal does not say that the room is there"""
             r = self.room(msg.get('room') or '')
-            return r
+            return r if r and self.is_in(me, r['id']) else None
+        NOT_YOURS = ('no room "%s" that you are in: rooms are by invitation (a member of the room or the user adds '
+                     'you)' % msg.get('room'))
+        gone = self.room(msg.get('room') or '') if op in ('chat.say', 'chat.read', 'chat.join', 'chat.invite') else None
+        if gone and self.is_kicked(gone['id'], me):            # (it was in the room, so it knows the room is there)
+            NOT_YOURS = 'the user removed you from #%s' % gone['name']
         if op == 'chat.say':
             r = need_room()
             if not r:
-                return await reply({'error': 'no room "%s" (rooms: %s)' % (
-                    msg.get('room'), ', '.join(x['name'] for x in self.rooms_for(me, True) if x['kind'] == 'room'))})
-            if self.is_kicked(r['id'], me):
-                return await reply({'error': 'the user removed you from #%s' % r['name']})
+                return await reply({'error': '%s. Your rooms: %s' % (
+                    NOT_YOURS, ', '.join(x['name'] for x in self.rooms_for(me) if x['kind'] == 'room'))})
             mid, pinged, unknown = self.post(me, r['id'], msg.get('text') or '')
             await reply({'ok': True, 'id': mid, 'pinged': pinged, 'unknown': unknown, 'outside': self.outside,
                          'maybe': {u: self.suggest(u) for u in unknown if self.suggest(u)}})
-        elif op == 'chat.invite':
+        elif op == 'chat.invite':                              # (only a member invites: else anyone invites itself)
             r = need_room()
             if not r:
-                return await reply({'error': 'no room "%s"' % msg.get('room')})
+                return await reply({'error': NOT_YOURS})
             await reply(self.invite(me, r['id'], msg.get('invite') or []))
         elif op == 'chat.dm':
             to = self.resolve(str(msg.get('to') or '').lstrip('@'))
@@ -966,10 +984,10 @@ class Chat:
         elif op == 'chat.read':
             r = need_room()
             if not r:
-                return await reply({'error': 'no room "%s"' % msg.get('room')})
+                return await reply({'error': NOT_YOURS})
             await reply({'room': r, 'messages': self.read(me, r['id'], int(msg.get('n') or 30))})
-        elif op == 'chat.rooms':
-            await reply({'rooms': self.rooms_for(me, bool(msg.get('all')))})
+        elif op == 'chat.rooms':                               # (its own rooms; 'all' used to list every room)
+            await reply({'rooms': self.rooms_for(me)})
         elif op == 'chat.state':                              # (the hooks: tools/hub_hook.py)
             items = self.inbox(me)
             row = self.db.execute('SELECT alias, about, avatar, avatar_asked FROM agents WHERE agent=?', (me,)).fetchone()
@@ -1005,14 +1023,10 @@ class Chat:
         elif op == 'chat.new':
             rid, unknown = self.new_room(me, msg.get('name') or '', msg.get('topic') or '', msg.get('invite') or [])
             await reply({'error': unknown} if rid is None else {'ok': True, 'unknown': unknown})
-        elif op == 'chat.join':
+        elif op == 'chat.join':                                # (no way in by itself: only a room it is in already)
             r = need_room()
             if not r:
-                return await reply({'error': 'no room "%s"' % msg.get('room')})
-            if self.is_kicked(r['id'], me):
-                return await reply({'error': 'the user removed you from #%s' % r['name']})
-            self.join(r['id'], me, caught_up=False)
-            self.db.commit()
+                return await reply({'error': NOT_YOURS})
             await reply({'ok': True})
         elif op == 'chat.leave':
             r = need_room()
@@ -1021,7 +1035,7 @@ class Chat:
                 self.db.commit()
             await reply({'ok': bool(r)})
         elif op == 'chat.search':
-            await reply({'messages': self.search(msg.get('q') or '')})
+            await reply({'messages': self.search(msg.get('q') or '', agent=me)})
         elif op == 'chat.inbox':
             items = self.inbox(me)
             await reply({'items': items})
