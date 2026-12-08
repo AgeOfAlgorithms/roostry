@@ -1,17 +1,14 @@
 #!/usr/bin/env python
-"""make_icon.py - Roostry's icon files, from the mark in hub/brand/ (two birds on one perch with a chat bubble between
-them, Pine & Ochre: the user's pick, 2026-12-03; drawn by the hub-naming session, final files from
-roostry-logos/final-c2-pine-ochre/). Writes
+"""make_icon.py - Roostry's icon files, from the mark in hub/brand/ (Ami, the hub's pigeon, in flight on a dark green
+tile with a thin white outline: the user's pick, 2026-12-08; before it, two birds on one perch, Pine & Ochre). Writes
 
-    hub/logo.svg       the mark on a parchment tile (the hub's own picture in chat)
+    hub/logo.svg       the mark on its tile (the hub's own picture in chat)
     hub/icon.png       the same, 256 px
     hub/roostry.ico    16 to 256 px (the window, the shortcut, the taskbar): the 16-24 px sizes from the tile tuned for
-                       16 px (fuller birds, one bar in the bubble), the rest from the full tile
-    and prints the page's own copy of the mark (ui.html, .brand: class names instead of colours, so it takes the
-    theme's light or dark colours) with --page
+                       16 px (a heavier outline, one wing bar, no head tuft), the rest from the full tile
+    and prints the page's own copy of the mark (ui.html, .brand: the tile, the same in both themes) with --page
 
-    python hub/make_icon.py [--page]   (needs Pillow - conda env `teardown` has it - and Microsoft Edge, which draws the
-                                        SVGs into PNGs)
+    python hub/make_icon.py [--page]   (needs Pillow, and Edge, Chrome or Chromium, which draws the SVGs into PNGs)
 The README shows docs/roostry-lockup-light.svg / -dark.svg (the mark with the name; its letters are shapes).
 """
 import os
@@ -24,27 +21,41 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 BRAND = os.path.join(HERE, 'brand')
 ICO = 'roostry.ico'
-CLASSES = {'#182420': 'lg-ink', '#164235': 'lg-a2', '#1F5C4A': 'lg-a', '#A86B14': 'lg-b2', '#D48B22': 'lg-b'}
+EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 
 
 def page_mark():
-    """the light mark with its colours swapped for class names (ui.html colours them per theme)"""
-    svg = open(os.path.join(BRAND, 'roostry-mark-light.svg'), encoding='utf-8').read()
+    """the tile as one line for the page (its ids renamed: the page has other SVGs)"""
+    svg = open(os.path.join(BRAND, 'roostry-icon-tile-light.svg'), encoding='utf-8').read()
     body = re.sub(r'\s*\n\s*', '', svg.split('>', 1)[1].rsplit('</svg>', 1)[0])
-    body = re.sub(r'fill="(#[0-9A-Fa-f]{6})"', lambda m: 'class="%s"' % CLASSES[m.group(1).upper()], body)
-    return '<svg viewBox="2 10 124 102" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">%s</svg>' % body
+    body = body.replace('id="rt-', 'id="brand-').replace('url(#rt-', 'url(#brand-')
+    return '<svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">%s</svg>' % body
+
+
+def browser():
+    """a Chromium-family browser that can draw a page into a PNG: Edge where Windows keeps it, else one on PATH"""
+    if os.path.isfile(EDGE):
+        return EDGE
+    for name in ('msedge', 'microsoft-edge', 'google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'chrome'):
+        found = shutil.which(name)
+        if found:
+            return found
+    sys.exit('make_icon.py needs Edge, Chrome or Chromium to draw the SVGs')
 
 
 def render(svg_file, size, out):
-    """an SVG drawn by Edge into a PNG with a transparent background"""
-    edge = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+    """an SVG drawn by the browser into a PNG with a transparent background"""
+    edge = browser()
     svg = open(svg_file, encoding='utf-8').read().replace('<svg ', '<svg width="%d" height="%d" ' % (size, size), 1)
     with tempfile.TemporaryDirectory() as d:
         page = os.path.join(d, 'm.html')
         open(page, 'w', encoding='utf-8').write('<html><body style="margin:0">%s</body></html>' % svg)
         subprocess.run([edge, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--default-background-color=00000000',
                         '--window-size=%d,%d' % (size, size), '--user-data-dir=' + os.path.join(d, 'p'),
-                        '--screenshot=' + out, 'file:///' + page.replace(os.sep, '/')], capture_output=True, timeout=60)
+                        '--screenshot=' + out, 'file:///' + page.replace(os.sep, '/').lstrip('/')], capture_output=True,
+                       timeout=60)
+    if not os.path.isfile(out):
+        sys.exit('%s did not draw %s' % (edge, svg_file))
 
 
 def main():

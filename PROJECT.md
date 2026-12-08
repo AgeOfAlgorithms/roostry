@@ -6,7 +6,7 @@ Roostry is model-agnostic and task-agnostic: any harness, any model, any heavy j
 grew out of a test-turn broker in a game-modding repo (Nov 2026) and moved here on 2026-12-03.
 
 It was called **Ready Room** until 2026-12-03 evening, when the user picked the name Roostry (from the hub-naming
-session's list) and its Pine & Ochre logo. The local folder keeps its old name, `C:\Users\<user>\Projects\ready-room`:
+session's list) and its logo (Ami in flight, since 2026-12-08; before that the Pine & Ochre birds). The local folder keeps its old name, `C:\Users\<user>\Projects\ready-room`:
 every session's hooks and settings point at it (the user renamed the app, README and GitHub repo, not the folder).
 
 ## Decisions (the user's)
@@ -37,7 +37,7 @@ every session's hooks and settings point at it (the user renamed the app, README
 | `hub/mcp_server.py` | the chat as MCP tools, for agents that are not Claude Code (Gemini in Antigravity) |
 | `hub/ORCHESTRATOR.md` | the orchestrator's brief |
 | `hub/vendor/` | force-graph 1.43.5 (MIT), the graph's drawing library; highlight.js 11.9.0 (BSD-3) + 7 extra languages, for code blocks in chat |
-| `hub/make_icon.py`, `hub/logo.svg`, `hub/icon.png` | the mark: two birds on one perch with a chat bubble, Pine & Ochre (the user's pick, 2026-12-03, from the hub-naming session's palettes; it replaced the two mirrored R's), on a parchment tile; the script holds its shapes, writes the files (Edge draws the SVG) and gives the page its shapes (ui.html `.brand`, light or dark colours by theme) |
+| `hub/make_icon.py`, `hub/logo.svg`, `hub/icon.png` | the mark: Ami, the hub's pigeon, in flight on a dark green tile with a thin white outline (the user's pick, 2026-12-08; it replaced the two birds on one perch, Pine & Ochre, of 2026-12-03); the drawings are in `hub/brand/`, the script writes the files from them (Edge, Chrome or Chromium draws the SVG) and gives the page its copy (ui.html `.brand`, the same tile in both themes) |
 | `hub/make_shortcut.ps1`, `hub/roostry.ico` (a new file name forces Windows to drop its cached taskbar picture) | the Start-menu shortcut "Roostry" (AppUserModelID `Roostry.Hub`, the same the window sets) |
 | `hub/data/` | `hub.db`, `hub.log`, `config.json`, `webview/` (not in git) |
 | `tools/turn.py` | a session's queue command: `run`, `status`, `hello`, `gui` |
