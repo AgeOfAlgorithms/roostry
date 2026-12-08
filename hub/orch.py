@@ -618,7 +618,7 @@ class Orch:
                 'orchestrator': chat.handle(boss) if boss else None, 'skills': len(self.skills), 'edges': nedges,
                 'files': len(g['files'])}
 
-    def digest(self):
+    def digest(self, agent='user'):
         o, st = self.overview(), self.hub.state()
         L = ['SESSIONS (what each works on, from what it reads and writes)']
         for s in sorted(o['sessions'], key=lambda s: (not s['open'], s['ago'])):
@@ -640,7 +640,7 @@ class Orch:
             for x in o['overlaps']:
                 L.append('  %s: %s' % (x['file'], ', '.join(x['agents'])))
         L.append('ROOMS')
-        for r in self.hub.chat.rooms_for('user', True):
+        for r in self.hub.chat.rooms_for(agent, agent == 'user'):      # (an agent: the rooms it is in, no others)
             if r['kind'] == 'room':
                 L.append('  #%s  %s  (%s)' % (r['name'], r['topic'], ', '.join(m for m in r['members'] if m != 'user')))
         L.append('RECENT CHANGE NOTICES')
@@ -695,7 +695,7 @@ class Orch:
         elif op == 'orch.skills':
             await reply({'skills': self.find_skills(msg.get('q') or '')})
         elif op == 'orch.digest':
-            await reply({'text': self.digest()})
+            await reply({'text': self.digest(me)})
         elif op == 'orch.claim':
             old = self.role()
             self.db.execute('INSERT OR REPLACE INTO roles VALUES (?,?,?)', ('orchestrator', me, time.time()))
@@ -711,7 +711,7 @@ class Orch:
                 chat.post('system', chat.room('general')['id'], '%s is the orchestrator now and goes by @%s: it sits in '
                           'every room, and what the user writes without pinging anyone goes to it' % (was, name))
             self.db.commit()
-            await reply({'ok': True, 'handle': chat.handle(me), 'digest': self.digest()})
+            await reply({'ok': True, 'handle': chat.handle(me), 'digest': self.digest(me)})
         elif op == 'orch.release':
             if self.role() == me:
                 self.db.execute("DELETE FROM roles WHERE role='orchestrator'")

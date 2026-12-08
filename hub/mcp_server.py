@@ -48,8 +48,9 @@ TOOLS = [
          'description': {'type': 'string', 'description': 'optional: one line on what you work on'},
          'model': {'type': 'string', 'description': 'the model you run on, e.g. gemini-3-pro (the user sees its family '
                    'beside your name; the hub cannot see it for agents outside Claude Code)'}}, 'required': []}),
-    ('hub_rooms', 'List the chat rooms of the hub that the user\'s agent sessions share, with unread counts.',
-     S({'all': {'type': 'boolean', 'description': 'every room, not only the ones joined'}})),
+    ('hub_rooms', 'List the chat rooms you are in, with unread counts. Rooms are by invitation: you see, read and '
+                  'search only the rooms a member or the user added you to.',
+     S({'all': {'type': 'boolean', 'description': 'no longer used: the list is your own rooms'}})),
     ('hub_read', 'Read the last messages of a room (marks them read). ' + NOTE,
      S({'room': STR, 'n': {'type': 'integer', 'description': 'how many messages, default 30'}}, ['room'])),
     ('hub_say', 'Post a message in a room. "@name" pings that agent, "@everyone" the whole room. A local file path '

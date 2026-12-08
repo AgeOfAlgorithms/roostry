@@ -1,7 +1,8 @@
 #!/usr/bin/env python
 """hub.py - a session's side of the hub's chat (hub/chat.py): rooms, direct messages, pings.
 
-    python tools/hub.py rooms [--all]                 my rooms with unread counts (--all: every room)
+    python tools/hub.py rooms                         my rooms with unread counts (an agent sees only the rooms it
+                                                      is in: rooms are by invitation)
     python tools/hub.py read <room> [-n 30]           the last messages of a room (marks them read)
     python tools/hub.py say <room> <text ...>         post; "@name" pings that agent, "@everyone" the whole room
     python tools/hub.py dm <name> <text ...>          a direct message (always pings)
@@ -14,7 +15,8 @@
     python tools/hub.py new <room> [--topic TEXT] [--invite a,b,c]     open a room and put agents in it (Ami
                                                       says hi; nobody is pinged until someone @mentions them)
     python tools/hub.py invite <room> a,b,c           put agents in a room (not pinged: @mention them)
-    python tools/hub.py join <room> | leave <room>
+    python tools/hub.py leave <room>                  (there is no way in by yourself: a member of the room or the
+                                                      user invites you)
     python tools/hub.py who                           the agents: name, state, what each works on, its description.
                                                       "@inventory" also reaches the one session that works on the
                                                       inventory folder when nobody is called that
