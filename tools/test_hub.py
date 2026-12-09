@@ -740,17 +740,21 @@ http('/api/chat/send', {'room': rid['owes-room'], 'text': '@aaaaaaaa an older jo
 said = hub(B, 'say', 'passed-room', '@aaaaaaaa the user asks for this too')
 http('/api/chat/send', {'room': lr2, 'text': '@aaaaaaaa run the long test again'}, {'X-Hub': '1'})   # (its latest request)
 rs = json.loads(http('/api/chat')[1])['rooms']
-check('an agent at work shows the dots in every room that waits for its answer, not where it answered',
-      sorted(r['name'] for r in rs if r.get('working')) == sorted(base + ['owes-room', 'passed-room']),
-      [sorted(r['name'] for r in rs if r.get('working')), said])
+lines = sorted(r['name'] for r in rs if any(x['state'] == 'working' for x in json.loads(
+    http('/api/chat?room=%d' % r['id'])[1])['status']))
+check('an agent at work has its line in every room that waits for its answer, not where it answered',
+      {'owes-room', 'passed-room', 'late-room'} <= set(lines) and 'answered-room' not in lines, [lines, said])
+check('... but the room list shows the dots only where it was asked last (one question, one room)',
+      [r['name'] for r in rs if r.get('working')] == ['late-room'], [r['name'] for r in rs if r.get('working')])
 so = [x for x in json.loads(http('/api/chat?room=%d' % rid['owes-room'])[1])['status'] if x['state'] == 'working']
 sp = [x for x in json.loads(http('/api/chat?room=%d' % rid['passed-room'])[1])['status'] if x['state'] == 'working']
 check('... marked as "not answered here yet", the passed-on ping too', so and so[0].get('also') and sp
       and sp[0].get('passed') and sp[0].get('also'), [so, sp])
 hub(A, 'say', 'owes-room', 'the older job is done')
 rs = json.loads(http('/api/chat')[1])['rooms']
-check('... and its post in a room ends it there only', sorted(r['name'] for r in rs if r.get('working'))
-      == sorted(base + ['passed-room']), sorted(r['name'] for r in rs if r.get('working')))
+lines2 = sorted(r['name'] for r in rs if any(x['state'] == 'working' for x in json.loads(
+    http('/api/chat?room=%d' % r['id'])[1])['status']))
+check('... and its post in a room ends it there only', lines2 == sorted(set(lines) - {'owes-room'}), [lines, lines2])
 th2.join(60)
 
 # the user edits rooms, and attaches files

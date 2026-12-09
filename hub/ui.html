@@ -1556,7 +1556,7 @@ function sidebar() {
     const row = r => h('button', {class: 'roomrow' + (r.id === chat.room ? ' on' : '') + (r.unread ? ' unread' : ''),
         title: r.topic || r.members.join(', '), onclick: () => openRoom(r.id)},
       h('span', {class: 'nm'}, r.kind === 'dm' ? r.name.slice(3).replace('+', ' ↔ ') : '# ' + r.name),
-      r.working ? h('span', {class: 'tdots', title: 'An agent that was asked something here is at work and has not answered here yet'}, h('i'), h('i'), h('i')) : null,
+      r.working ? h('span', {class: 'tdots', title: 'An agent is at work, and the last thing it was asked is in this room'}, h('i'), h('i'), h('i')) : null,
       r.fav ? h('span', {class: 'star', title: 'Favourite'}, '★') : null,
       r.unread ? h('span', {class: 'badge'}, r.unread) : null);
     const search = h('input', {class: 'search', type: 'text', placeholder: 'Search messages…',
@@ -1663,7 +1663,7 @@ async function pollChat() {
     const stClose = x => h('button', {class: 'stx', title: 'Stop showing this', onclick: () => {
       localStorage.setItem('stdis', JSON.stringify(stDis.concat([x.name + ':' + x.msg]).slice(-300))); pollChat(); }}, '×');
     put('typing', st, () => st.map(x => h('span', {class: 'stl'}, stClose(x), h('b', {}, x.name), ' ',
-      x.state === 'working' ? h('span', {class: 'dots', title: x.also ? 'It is at work and has not answered here yet. Roostry cannot see which of its requests it is on: this shows in every room that still waits for its answer, until it posts here.' : ''},
+      x.state === 'working' ? h('span', {class: 'dots', title: x.also ? 'It is at work and has not answered here yet. Roostry cannot see which of its requests it is on: this line shows in every room that still waits for its answer, until it posts here. The dots in the room list show only where it was asked last.' : ''},
         (x.also ? 'is working, not answered here yet' : 'is working on it') + (x.note ? ': ' + x.note : '')) :
       x.state === 'seen' ? 'has seen it' :
       x.state === 'waiting' ? 'will get it when a session plays the orchestrator' :

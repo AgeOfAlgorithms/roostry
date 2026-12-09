@@ -321,7 +321,12 @@ class Chat:
         here keeps its line until it replies (or STATUS_KEEP passes); 'replied' shows only for the latest message.
         An agent at work shows as working in every room where it was pinged and has not answered since (the user,
         2026-12-04), not only where its latest request is: the hub cannot see which request it is on ('also'). That
-        includes a ping someone else sent it here, such as the orchestrator passing a request on ('passed')."""
+        includes a ping someone else sent it here, such as the orchestrator passing a request on ('passed').
+        The room list is narrower (the user, 2026-12-08: one question to the orchestrator, dots on four rooms): a
+        room gets the dots only for the request the agent got last, the other rooms keep the line inside them. And
+        #asks holds answers to cards, which nobody owes a reply to: no status there."""
+        if (self.db.execute('SELECT name FROM rooms WHERE id=?', (room_id,)).fetchone() or ('',))[0] == 'asks':
+            return []
         ids = [r[0] for r in self.db.execute("SELECT id FROM messages WHERE room=? AND author='user' AND ts>? ORDER BY id",
                                              (room_id, time.time() - self.STATUS_KEEP))]
         if not ids:
@@ -339,8 +344,8 @@ class Chat:
                                       [room_id, m[0]] + who).fetchone()
             if replied and mid != latest_user and not (self.working(agent) and str(agent)[:4] != 'ext:'):
                 continue                                       # (an older request it answered: settled, off the bar)
-            latest = self.db.execute("SELECT MAX(m.id) FROM inbox i JOIN messages m ON m.id=i.msg WHERE i.agent=? AND "
-                                     "m.author='user'", (agent,)).fetchone()[0]
+            latest = self.db.execute("SELECT MAX(m.id) FROM inbox i JOIN messages m ON m.id=i.msg JOIN rooms r ON r.id=m.room "
+                                     "WHERE i.agent=? AND m.author='user' AND r.name!='asks'", (agent,)).fetchone()[0]
             on_this = latest == m[0]                           # (it works on the user's latest request to it: only there)
             # (still at work on it shows as working even after a reply: one message may hold several requests)
             busy = self.working(agent)
@@ -376,8 +381,9 @@ class Chat:
             #  owe an answer, and it is nearly always at work - dots for 12 h on every DM it got a reply in; Ami, 19:43)
             if self.db.execute('SELECT 1 FROM messages WHERE room=? AND id>? AND author=?', (room_id, mid, agent)).fetchone():
                 continue
+            newest = self.db.execute("SELECT MAX(msg) FROM inbox WHERE agent=? AND why IN ('mention','dm')", (agent,)).fetchone()[0]
             out.append({'name': self.handle(agent), 'state': 'working', 'msg': mid, 'listening': bool(self.listeners.get(agent)),
-                        'note': self.working_note(agent)[1], 'also': True, 'passed': True, 'open': True})
+                        'note': self.working_note(agent)[1], 'also': mid != newest, 'passed': True, 'open': True})
         return out
 
     def boss_about(self):
@@ -1123,8 +1129,8 @@ class Chat:
         async def poll(req):
             q = req.query
             rooms = self.rooms_for('user', True)
-            for r in rooms:                                    # (an agent at work on the user's last message there)
-                r['working'] = any(x['state'] == 'working' for x in self.message_status(r['id']))
+            for r in rooms:                                    # (an agent at work on the request it got last, here)
+                r['working'] = any(x['state'] == 'working' and not x.get('also') for x in self.message_status(r['id']))
             out = {'rooms': rooms, 'agents': self.agents(), 'messages': [],
                    'boss': {'name': self.boss_name(), 'held': self.boss() != BOSS}, 'asks': self.asks_view()}
             if q.get('room'):
