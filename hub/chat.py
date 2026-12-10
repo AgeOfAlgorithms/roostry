@@ -1239,6 +1239,13 @@ class Chat:
             agent = str(b.get('id') or '')
             agent = self.boss() if agent == BOSS else agent
             text = str(b.get('text') or '').strip()
+            if b.get('open') and not text:                        # (just open the conversation: nothing is sent)
+                if agent in ('user', 'system', BOSS) or not self.db.execute(
+                        'SELECT 1 FROM agents WHERE agent=?', (agent,)).fetchone():
+                    return web.json_response({'ok': False, 'error': 'nobody to write to'})
+                rid = self.user_dm(agent)
+                self.db.commit()
+                return web.json_response({'ok': True, 'room': rid})
             if not text or agent in ('user', 'system', BOSS) or not self.db.execute(
                     'SELECT 1 FROM agents WHERE agent=?', (agent,)).fetchone():
                 return web.json_response({'ok': False, 'error': 'nobody to send it to' if text else 'nothing to send'})

@@ -636,6 +636,13 @@
   <div class="dim" style="margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere" id="ask-text"></div>
   <div class="row"><button id="ask-no">Cancel</button><button class="go danger" id="ask-ok">OK</button></div>
 </dialog>
+<dialog id="dmdlg">
+  <div style="font-weight:650;font-size:calc(15px * var(--fs, 1))">Direct message</div>
+  <label>Choose an agent. Only you and it are in the conversation: the orchestrator is not, unless it is the one you choose.</label>
+  <div class="pick" id="dm-pick" style="max-height:50vh"></div>
+  <div class="dim qnote" id="dm-err"></div>
+  <div class="row"><button onclick="document.getElementById('dmdlg').close()">Cancel</button></div>
+</dialog>
 <dialog id="invitedlg">
   <div style="font-weight:650;font-size:calc(15px * var(--fs, 1))" id="iv-title"></div>
   <label>Agents (they join, but are not pinged until someone @mentions them)</label><div class="pick" id="iv-pick"></div>
@@ -660,6 +667,7 @@
   <div id="rn-fixed" hidden></div>
   <div class="quick">
     <label for="rn-quick" id="rn-quick-label">Quick message</label>
+    <div class="dim qnote" style="margin:-2px 0 6px"><span id="rn-only"></span> <a id="rn-open">Open the conversation</a></div>
     <div class="qrow"><textarea id="rn-quick" rows="2" maxlength="4000" placeholder="A direct message to this agent (Enter sends, Shift+Enter: new line)"></textarea><button class="go" id="rn-send">Send</button></div>
     <div class="dim qnote" id="rn-sent"></div>
   </div>
@@ -1580,8 +1588,8 @@ function sidebar() {
     return [search,
       favs.length ? section('favs', 'Favourites', favs.map(row), unread(favs)) : null,
       section('rooms', 'Rooms', [...plain.map(row), h('button', {class: 'wide', onclick: newRoom}, '+ Open a room')], unread(plain)),
-      section('dms', 'Direct messages', dms.length ? dms.map(row) : [rooms.some(r => r.kind === 'dm') ? null :
-        h('div', {class: 'hint', style: 'padding:2px 8px'}, 'None yet. Agents\u2019 direct messages to each other show up here.')], unread(dms)),
+      section('dms', 'Direct messages', [...dms.map(row),
+        h('button', {class: 'wide', onclick: newDM, title: 'A conversation of just you and one agent, without the orchestrator'}, '+ Message an agent')], unread(dms)),
       section('agents', 'Agents', agents.map(a => h('button', {class: 'roomrow agent' + (a.boss ? ' boss' : ''), onclick: () => renameAgent(a),
           title: (a.note ? a.note + '\n' : '') + (a.boss ? (a.held ? 'played by ' + a.own : 'nobody plays it right now: an agent asks for it (/orchestrate in Claude Code, hub.py orchestrate, or hub_orchestrate over MCP) and you say yes in #asks') + '\n'
                  : a.named ? 'own name: ' + a.own + '\n' : '') + (a.model ? 'model: ' + a.model + '\n' : '') + 'Click for its profile'},
@@ -1646,6 +1654,18 @@ $('msgs').addEventListener('scroll', () => { const b = $('msgs'); pinBottom = b.
 pinSizes.observe($('msgs'));
 new MutationObserver(ms => { ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) pinSizes.observe(n); })); pinNow(); })
   .observe($('msgs'), {childList: true});
+async function openDM(a, say) {                                    // (the user's own conversation with one agent: made if new, nothing sent)
+  const r = await post('/api/chat/quick', {id: a.id, open: true}).catch(() => ({ok: false, error: 'the hub did not answer'}));
+  if (!r.ok) { say(r.error || 'not opened'); return false; }
+  setView('chat'); last.side = null; await pollChat(); openRoom(r.room); return true;
+}
+function newDM() {
+  $('dm-err').textContent = '';
+  $('dm-pick').replaceChildren(...chat.agents.filter(a => a.kind !== 'user' && (!a.boss || a.held)).map(a =>
+    h('button', {class: 'roomrow', onclick: async () => { if (await openDM(a, t => { $('dm-err').textContent = t; })) $('dmdlg').close(); }},
+      pic(a.id, 'av sm'), h('span', {class: 'nm'}, '@' + a.handle), a.note ? h('span', {class: 'dim', style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:55%'}, a.note) : null)));
+  $('dmdlg').showModal();
+}
 function openRoom(id) {
   chat.room = id; chat.last = 0; chat.prev = null; chat.searching = false; chat.loaded = false; pinBottom = true;
   localStorage.setItem('room', id);
@@ -2000,7 +2020,9 @@ function renameAgent(a) {
   };
   const canQuick = !boss || a.held;                                       // (a direct message: just the user and the agent)
   document.querySelector('#renamedlg .quick').hidden = !canQuick;
-  $('rn-quick-label').textContent = 'Quick message to @' + a.handle;
+  $('rn-quick-label').textContent = 'Direct message to @' + a.handle;
+  $('rn-only').textContent = boss ? 'Only you and ' + a.handle + ' are in it.' : 'Only you and this agent are in it: the orchestrator is not, and does not see it.';
+  $('rn-open').onclick = async () => { if (await openDM(a, t => { $('rn-sent').textContent = t; })) $('renamedlg').close(); };
   $('rn-quick').value = ''; $('rn-sent').replaceChildren();
   const send = async () => {
     const text = $('rn-quick').value.trim();

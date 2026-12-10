@@ -782,7 +782,13 @@ async def serve():
         return False
     runner = web.AppRunner(make_app(hub), access_log=None)
     await runner.setup()
-    await web.TCPSite(runner, '127.0.0.1', HTTP, reuse_address=False).start()
+    try:
+        await web.TCPSite(runner, '127.0.0.1', HTTP, reuse_address=False).start()
+    except OSError:                                               # (the page's port is taken: do not sit on the agents'
+        srv.close()                                               #  port without a page - two half hubs answer nobody)
+        await runner.cleanup()
+        hub.db.close()
+        raise
     # (tasks that were waiting or running when an earlier hub stopped never ended: close their rows)
     hub.db.execute("UPDATE tasks SET how='lost', ended=? WHERE ended IS NULL", (time.time(),))
     hub.db.commit()
@@ -791,9 +797,12 @@ async def serve():
     watch = asyncio.create_task(hub.chat.waker.watch_working())    # (kept: a task nobody holds can be collected)
     if STARTED_AS:
         log("started from an agent's environment: dropped %s" % ', '.join(STARTED_AS))
-    async with srv:
-        await hub.pump()
-    watch.cancel()
+    try:
+        async with srv:
+            await hub.pump()
+    finally:                                                      # (both ports go together, however the hub ends)
+        watch.cancel()
+        await runner.cleanup()
 
 
 # --------------------------------------------------------------------------------------------------------- window

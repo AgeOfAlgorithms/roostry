@@ -442,6 +442,9 @@ check('a quick message opens a direct message with the agent and pings it', q1.g
       and qroom.get('kind') == 'dm', (q1, qroom))
 check('... with just the user and the agent: no orchestrator', sorted(qroom.get('members') or []) == ['gemini-convo', 'user'], qroom)
 check('... and the next one goes into the same conversation', q2.get('room') == q1.get('room'), q2)
+o1 = json.loads(http('/api/chat/quick', {'id': gc, 'open': True}, {'X-Hub': '1'})[1])
+check('opening the conversation with an agent gives the same room, with nothing sent and only the two of them in it',
+      o1.get('ok') and o1.get('room') == q1.get('room') and 'id' not in o1, (o1, q1))
 check('a quick message from a page without the window\'s header is refused',
       http('/api/chat/quick', {'id': gc, 'text': 'x'})[0] == 403)
 mtxt(26, 'hub_who', {'me': 'gemini-oldie'})                           # (an entry from before sessions, with a ping)
