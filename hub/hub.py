@@ -822,10 +822,56 @@ def make_app(hub):
             w.close()
         return resp
 
+    def node_of(msg):
+        """(owner, machine) of a PC's helper (tools/hub.py node): registered by its person like an agent, as node:<machine>"""
+        got = hub.accounts.owner_of_key(msg.get('key')) if isinstance(msg, dict) else None
+        name = str(msg.get('agent') or '') if isinstance(msg, dict) else ''
+        if not got or got[1] != name or not name.startswith('node:') or not name[5:]:
+            return None
+        return hub.accounts.participant(got[0]), name[5:]
+
+    async def node(req):
+        """A PC's helper holds this open and gets, as lines, the wake requests of its person's agents on that PC: only
+        a program on that PC can start a session there. What it may start unattended is that PC's own setting."""
+        try:
+            msg = json.loads(await req.read())
+        except ValueError:
+            msg = None
+        who = node_of(msg)
+        if not who:
+            return web.json_response({'unclaimed': True, 'error': UNCLAIMED_WAITING if isinstance(msg, dict) and
+                                      hub.accounts.claim_waiting(msg.get('key')) else UNCLAIMED}, status=403)
+        resp = web.StreamResponse(headers={'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store'})
+        await resp.prepare(req)
+
+        async def send(obj):
+            await resp.write((json.dumps(obj) + '\n').encode())
+        try:
+            await hub.chat.waker.serve_node(who[0], who[1], send, lambda: req.transport is None or req.transport.is_closing())
+        except (OSError, ConnectionError):
+            pass
+        return resp
+
+    async def node_ack(req):
+        try:
+            msg = json.loads(await req.read())
+        except ValueError:
+            msg = None
+        who = node_of(msg)
+        if not who:
+            return web.json_response({'error': UNCLAIMED}, status=403)
+        r = hub.chat.db.execute('SELECT a.owner, a.machine FROM wakes w JOIN agents a ON a.agent=w.agent WHERE w.id=?',
+                           (int(msg.get('wake_id') or 0),)).fetchone()
+        if not r or ((r[0] or 'user'), r[1]) != who:           # (only for its own person's agents on its own PC)
+            return web.json_response({'ok': False}, status=403)
+        ok = hub.chat.waker.ack(int(msg.get('wake_id') or 0), bool(msg.get('ok')), str(msg.get('mode') or ''),
+                                msg.get('error'), msg.get('open'))
+        return web.json_response({'ok': ok})
+
     app = web.Application(client_max_size=110 * 1024 * 1024, middlewares=[hub.accounts.middleware])
     app.router.add_static('/vendor', os.path.join(HERE, 'vendor'))
     app.add_routes([web.get('/', page), web.get('/favicon.ico', icon), web.get('/api/state', state),
-                    web.get('/api/exeicon', exe_icon), web.post('/api/cancel', cancel), web.post('/api/agent', agent)] + hub.jobs.routes() + hub.accounts.routes(os.path.join(HERE, 'account.html')) + hub.chat.routes() + hub.folders.routes() + hub.orch.routes() + hub.sched.routes())
+                    web.get('/api/exeicon', exe_icon), web.post('/api/cancel', cancel), web.post('/api/agent', agent), web.post('/api/node', node), web.post('/api/node/ack', node_ack)] + hub.jobs.routes() + hub.accounts.routes(os.path.join(HERE, 'account.html')) + hub.chat.routes() + hub.folders.routes() + hub.orch.routes() + hub.sched.routes())
     return app
 
 

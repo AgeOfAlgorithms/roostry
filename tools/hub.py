@@ -81,6 +81,13 @@ On another PC than the one Roostry runs on (the server's admin switches "Other d
     python tools/hub.py unlink                        forget the link
     python tools/hub.py hooks <folder>                give Claude Code sessions opened in that folder the hub's hooks
                                                       (three, in its .claude/settings.local.json)
+    python tools/hub.py node [--unattended a,b]       keep this running on that PC and Roostry can start your closed
+                                                      sessions there when they are pinged (only a program on the
+                                                      PC itself can). It registers once, with a code, like an
+                                                      agent. --unattended claude-code: allow that program's
+                                                      sessions to be resumed with nobody watching, on this PC
+                                                      (kept; --unattended none takes it back). Without it a
+                                                      closed session gets a desktop notification there instead.
 From then on the commands above talk to that server. Each agent registers once with `claim`. The queue
 (tools/turn.py) stays this PC's own; `tools/turn.py run --server` sends a command to the server's queue.
 
@@ -99,6 +106,7 @@ import json
 import os
 import re
 import socket
+import subprocess
 import sys
 import time
 
@@ -135,6 +143,9 @@ def me(extra):
             msg = {'agent': 'ext:' + name, 'label': name, 'handle': name, 'base': name}
     if os.environ.get('HUB_HARNESS'):                          # (the harness this agent runs in: which adapter wakes it)
         msg['harness'] = os.environ['HUB_HARNESS']
+    if turn.SERVER:                                            # (which PC it is on: only that PC can start its sessions)
+        import platform
+        msg['machine'] = platform.node()
     msg.update(extra)
     return msg
 
@@ -372,6 +383,106 @@ def claim(a):
     return 1
 
 
+def node(a):
+    """this PC's helper: holds a connection to the server and starts this PC's closed sessions when they are pinged"""
+    import platform
+    import threading
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, os.path.join(root, 'hub'))
+    import adapters
+    if not turn.SERVER:
+        sys.exit('hub: this PC is not linked to a Roostry server (python tools/hub.py link). On the PC Roostry runs on, '
+                 'Roostry itself starts closed sessions.')
+    cfg_path = os.path.join(turn.HOME, 'config.json')
+    try:
+        cfg = json.load(open(cfg_path, encoding='utf-8'))
+    except (OSError, ValueError):
+        cfg = {}
+    if '--unattended' in a[:-1]:                               # (this PC's own yes: nobody else can give it)
+        v = a[a.index('--unattended') + 1]
+        cfg['wake_unattended'] = [] if v == 'none' else [x.strip() for x in v.split(',') if x.strip()]
+        os.makedirs(turn.HOME, exist_ok=True)
+        json.dump(cfg, open(cfg_path, 'w', encoding='utf-8'), indent=2)
+    me_id = 'node:' + (platform.node() or 'pc')
+    who = {'agent': me_id, 'label': '%s (this PC\'s helper)' % platform.node(), 'handle': me_id, 'harness': 'roostry-node'}
+    st = turn.ask(dict(who, op='chat.claimed'), timeout=5.0)
+    if st is None:
+        sys.exit('hub: no answer from the Roostry server at %s' % turn.SERVER['url'])
+    if not st.get('claimed'):
+        r = turn.ask(dict(who, op='chat.claim', machine=platform.node(), folder=''), timeout=5.0)
+        if not r or r.get('error'):
+            sys.exit('hub: %s' % ((r or {}).get('error') or 'no answer from the server'))
+        turn.keep_credential(me_id, r['token'])
+        print('hub: SHOW THE USER THIS CODE:   %s %s\nThey type it in Roostry (their name, top right, "Your agents") to say '
+              'this PC\'s helper is theirs. It works once, for %d minutes.' % (r['code'][:3], r['code'][3:], r.get('minutes', 10)), flush=True)
+        t0 = time.time()
+        while not (turn.ask(dict(who, op='chat.claimed'), timeout=5.0) or {}).get('claimed'):
+            if time.time() - t0 > r.get('minutes', 10) * 60:
+                sys.exit('hub: the code was not typed in within its time. Run it again for a new one.')
+            time.sleep(2)
+    dirs = adapters.roots(root, turn.HOME)
+    print('hub: this PC\'s helper is connected to %s. Closed sessions here are %s. Leave it running; Ctrl+C stops it.' % (
+        turn.SERVER['url'], ('resumed unattended for: ' + ', '.join(cfg['wake_unattended'])) if cfg.get('wake_unattended')
+        else 'not resumed unattended (a notification instead; --unattended <program> allows it)'), flush=True)
+
+    def wake(req):
+        spec = adapters.find(dirs, req.get('harness') or '')
+        cmd = adapters.command(spec, 'run') if spec else []
+        if not spec or not cmd:
+            res = {'ok': False, 'error': 'no adapter for %r on that PC' % req.get('harness')}
+        elif not adapters.allowed(spec, cfg):
+            res = {'ok': False, 'error': 'waking %s sessions unattended is not allowed on that PC' % spec['harness']}
+        else:
+            try:
+                p = subprocess.run(cmd, input=json.dumps(req).encode(), capture_output=True, cwd=spec['_dir'], timeout=20,
+                                   env=adapters.clean_env(ROOSTRY_UNATTENDED='1' if adapters.yes(spec, cfg) else '0'),
+                                   **({'creationflags': 0x08000000} if os.name == 'nt' else {}))
+                lines = [x for x in p.stdout.decode('utf-8', 'replace').splitlines() if x.strip()]
+                res = json.loads(lines[-1]) if lines else {'ok': False, 'error': p.stderr.decode('utf-8', 'replace')[-300:]}
+            except Exception as e:
+                res = {'ok': False, 'error': 'adapter %s: %s' % (req.get('harness'), e)}
+        print('hub: wake #%s for @%s: %s' % (req.get('wake_id'), req.get('name'), res.get('mode') or ('ok' if res.get('ok') else res.get('error'))), flush=True)
+        try:
+            s, f = turn.remote(dict(who, wake_id=req.get('wake_id'), ok=bool(res.get('ok')), mode=res.get('mode') or '',
+                                    error=res.get('error'), open=res.get('open')), 5.0, path='/api/node/ack')
+            s.close()
+        except (turn.Refused, OSError):
+            pass
+        if not res.get('ok') or (res.get('mode') or '') in ('open_prefilled', 'open', ''):   # (not started: tell the person here)
+            try:
+                import wake as wakemod
+                link = {'link': res['open'], 'label': res.get('open_label'), 'hint': res.get('open_hint')} if res.get('ok') and res.get('open') else None
+                wakemod.show_toast('@%s has mail in #%s' % (req.get('name'), req.get('room')),
+                                   '%s: %s' % (req.get('sender'), str(req.get('preview') or '')[:140]), turn.SERVER['url'], link)
+            except Exception:
+                pass
+
+    once = '--once' in a                                       # (tests: one wake, then stop)
+    while True:
+        try:
+            s, f = turn.remote(dict(who), 30.0, path='/api/node')
+            while True:
+                line = f.get()
+                if line is None:
+                    continue
+                if not line:
+                    break
+                m = json.loads(line)
+                if m.get('wake'):
+                    if once:
+                        wake(m['wake'])
+                        return 0
+                    threading.Thread(target=wake, args=(m['wake'],), daemon=True).start()
+            s.close()
+        except turn.Refused as e:
+            sys.exit('hub: %s' % e)
+        except (OSError, ValueError):
+            pass
+        except KeyboardInterrupt:
+            return 0
+        time.sleep(3)                                          # (the server restarted, or the network dropped: again)
+
+
 def hooks_for(folder):
     """what Roostry's Connect tab does on its own PC: the three hooks, and the harness adapters' own pieces"""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -457,6 +568,8 @@ def main():
         return link_pc(a[1:])
     if c == 'claim':
         return claim(a[1:])
+    if c == 'node':
+        return node(a[1:])
     if c == 'unlink':
         if os.path.exists(turn.SERVER_FILE):
             os.remove(turn.SERVER_FILE)

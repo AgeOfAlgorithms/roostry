@@ -51,6 +51,7 @@ class Wake:
         self.last = {}                       # agent -> when it was last woken (the cooldown)
         self.subs = {}                       # harness -> list of (queue, can) of connected pull adapters
         self.acks = {}                       # wake id -> future of the pull adapter's answer
+        self.nodes = {}                      # (owner, machine) -> queues of that person's PC helpers (hub.py node)
         self.toasts, self.toast_at = [], 0.0
         try:
             cfg = json.load(open(os.path.join(data, 'config.json')))
@@ -134,11 +135,51 @@ class Wake:
         if stuck:
             req['hint'] = 'Its window is open, but it is not listening: write to it there to wake it.'
             self.log('wake #%d: the session is open but has no listener, and is not at work: notifying' % wid)
+        if self.chat.remote(agent):                                    # (its PC's helper tells the person there)
+            return
         if not ok or stuck or mode in ('open_prefilled', 'open', ''):
             self.notify(req, {'link': res['open'], 'label': res.get('open_label'), 'hint': res.get('open_hint')}
                         if ok and res.get('open') else None)
 
+    def node_for(self, agent):
+        """the queue of the helper running on the PC a remote agent is on, started there by the agent's own person
+        (`python tools/hub.py node`), or None: only that PC can start its sessions"""
+        r = self.db.execute('SELECT owner, machine FROM agents WHERE agent=?', (agent,)).fetchone()
+        qs = self.nodes.get((r[0] or 'user', r[1])) if r and r[1] else None
+        return qs[-1] if qs else None
+
+    async def serve_node(self, owner, machine, send, gone):
+        """a PC's helper is connected: it gets the wake requests of its person's agents on that PC"""
+        q = asyncio.Queue()
+        self.nodes.setdefault((owner, machine), []).append(q)
+        self.log('wake: the helper on %s is connected' % machine)
+        try:
+            await send({'ok': True, 'machine': machine})
+            while not gone():
+                try:
+                    await send({'wake': await asyncio.wait_for(q.get(), 1.0)})
+                except asyncio.TimeoutError:
+                    pass
+        finally:
+            self.nodes[(owner, machine)].remove(q)
+            self.log('wake: the helper on %s went away' % machine)
+
+    async def to_node(self, req, q):
+        fut = asyncio.get_running_loop().create_future()
+        self.acks[req['wake_id']] = fut
+        self.db.execute('UPDATE wakes SET via=? WHERE id=?', ('node', req['wake_id']))
+        q.put_nowait(req)
+        try:                                                           # (it runs the adapter there: twice the usual wait)
+            return await asyncio.wait_for(fut, ACK_SECS * 3)
+        except asyncio.TimeoutError:
+            return {'ok': False, 'error': 'no answer from the helper on its PC within %ds' % (ACK_SECS * 3)}
+        finally:
+            self.acks.pop(req['wake_id'], None)
+
     async def to_adapter(self, req):
+        if self.chat.remote(req['agent']):                             # (its program is on another PC: that PC's helper)
+            q = self.node_for(req['agent'])
+            return await self.to_node(req, q) if q else {'ok': False, 'error': 'its PC is not connected'}
         spec = adapters.find(self.dirs, req['harness'])
         if spec and not adapters.allowed(spec, self.cfg()):
             return {'ok': False, 'error': 'waking %s sessions unattended is not allowed (config: wake_unattended)'

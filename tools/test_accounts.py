@@ -603,6 +603,46 @@ check('a folder on that PC gets the hooks without a Roostry window there',
 out = far('rrrrrrrr-acct', 'unlink', linked=True)
 check('unlink forgets the link', not os.path.exists(os.path.join(FAR_HOME, 'server.json')), out)
 
+# ---- that PC's helper (hub.py node): the server hands it the wakes of its person's agents there, and it starts them
+ad = os.path.join(FAR_HOME, 'adapters', 'fartest')
+os.makedirs(ad)
+json.dump({'harness': 'far-test', 'kind': 'push', 'can': ['wake_closed'], 'run': ['{python}', '{dir}/a.py']},
+          open(os.path.join(ad, 'adapter.json'), 'w'))
+open(os.path.join(ad, 'a.py'), 'w').write(
+    "import json, os, sys\nreq = json.load(sys.stdin)\n"
+    "open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'woke.txt'), 'w').write(req['agent'])\n"
+    "print(json.dumps({'ok': True, 'mode': 'wake_closed'}))\n")
+envw = dict(BASE, CLAUDE_CODE_SESSION_ID='wwwwrrrr-acct', ROOSTRY_HOME=FAR_HOME, TURN_PORT='1', ROOSTRY_SERVER=URL,
+            ROOSTRY_FINGERPRINT=net['fingerprint'], HUB_HARNESS='far-test')
+out = subprocess.run([PY, HUBCLI, 'claim', '--no-wait'], env=envw, capture_output=True, text=True, timeout=60).stdout
+http('/api/auth/claim', {'code': code_of(out)}, cookie=kim)
+out = subprocess.run([PY, HUBCLI, 'who'], env=envw, capture_output=True, text=True, timeout=60).stdout
+h2 = (re.search(r'you are @(\S+)', out) or [None, '?'])[1].rstrip('.,')
+http('/api/chat/invite', {'room': gen, 'invite': [h2]}, cookie=sam)
+envn = {k: v for k, v in envw.items() if k not in ('CLAUDE_CODE_SESSION_ID', 'HUB_HARNESS')}
+nodep = subprocess.Popen([PY, HUBCLI, 'node', '--once'], env=envn, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+first = nodep.stdout.readline()
+check('the helper of a PC registers once with a code, like an agent', bool(code_of(first)), first[:200])
+s, b, *_ = http('/api/auth/claim', {'code': code_of(first)}, cookie=kim)
+far_agents = lambda: {a['id']: a for a in http('/api/chat', cookie=sam)[1]['agents']}
+check('once its person typed the code, the server knows that PC can start its agents',
+      s == 200 and wait_for(lambda: far_agents().get('wwwwrrrr-acct', {}).get('node') is True), far_agents().get('wwwwrrrr-acct'))
+http('/api/chat/send', {'room': gen, 'text': '@%s sam here: wake up' % h2}, cookie=sam)
+time.sleep(5)
+check('another person\'s ping still does not start it', wakes('wwwwrrrr-acct') == 0 and not os.path.exists(os.path.join(ad, 'woke.txt')), wakes('wwwwrrrr-acct'))
+http('/api/chat/send', {'room': gen, 'text': '@%s kim here: wake up' % h2}, cookie=kim)
+check('its person\'s ping reaches the helper on its PC, which starts it there with that PC\'s own adapter',
+      wait_for(lambda: os.path.exists(os.path.join(ad, 'woke.txt')), 20) and open(os.path.join(ad, 'woke.txt')).read() == 'wwwwrrrr-acct')
+check('... and the server records how it went', wait_for(lambda: db.execute(
+    "SELECT ok, mode, via FROM wakes WHERE agent='wwwwrrrr-acct' ORDER BY id DESC").fetchone() == (1, 'wake_closed', 'node')),
+    db.execute("SELECT ok, mode, via, error FROM wakes WHERE agent='wwwwrrrr-acct'").fetchall())
+try:
+    nodep.wait(timeout=10)
+except subprocess.TimeoutExpired:
+    nodep.kill()
+check('with the helper gone, that PC\'s agents are again only reached while open',
+      wait_for(lambda: far_agents().get('wwwwrrrr-acct', {}).get('node') is False), far_agents().get('wwwwrrrr-acct'))
+
 # ---- the server queue: a command sent from another PC runs on the hub's PC, for the people an admin allows
 def far_run(*args, k=None, agent='rrrrrrrr-acct'):
     env = dict(BASE, CLAUDE_CODE_SESSION_ID=agent, ROOSTRY_HOME=FAR_HOME, TURN_PORT='1', ROOSTRY_SERVER=URL,

@@ -89,7 +89,7 @@ class Chat:
             self.db.execute('ALTER TABLE members ADD COLUMN fav INT DEFAULT 0')
         except Exception:
             pass
-        for col in ('avatar TEXT', 'avatar_asked REAL', 'model TEXT', 'cwd TEXT', 'harness TEXT', 'owner TEXT', 'remote INT'):      # (its own drawing; when the hooks asked for one)
+        for col in ('avatar TEXT', 'avatar_asked REAL', 'model TEXT', 'cwd TEXT', 'harness TEXT', 'owner TEXT', 'remote INT', 'machine TEXT'):      # (its own drawing; when the hooks asked for one)
             try:
                 self.db.execute('ALTER TABLE agents ADD COLUMN ' + col)
             except Exception:
@@ -145,7 +145,8 @@ class Chat:
             self.db.execute('UPDATE agents SET harness=? WHERE agent=?', (re.sub(r'[^A-Za-z0-9_.\-]', '-',
                                                                                  str(msg['harness']))[:40], agent))
         # (an agent on another PC, come in through the https route: nothing on this PC can start or see its program)
-        self.db.execute('UPDATE agents SET remote=? WHERE agent=?', (1 if msg.get('remote') else 0, agent))
+        self.db.execute('UPDATE agents SET remote=?, machine=? WHERE agent=?',
+                        (1 if msg.get('remote') else 0, str(msg.get('machine') or '')[:80] or None, agent))
         if kind == 'claude':
             self.hub.seen(agent, label)
         else:
@@ -505,7 +506,7 @@ class Chat:
                 a['handle'] = a['own'] = self.pname(agent)
             if far:                                    # (on another PC: its session files are not here to look at, so
                 a.update(remote=True, wake=[], folder=None,   # open = listening, or heard from in the last minutes)
-                         open=a['listening'] or now - last < 600)
+                         open=a['listening'] or now - last < 600, node=bool(waker and waker.node_for(agent)))
             if agent == holder:
                 boss = a
             else:
@@ -911,8 +912,9 @@ class Chat:
             heard = self.hand(agent)
         if not heard and agent == BOSS and getattr(self, 'server_ami', None):   # (nobody holds the role: the hub's own
             self.server_ami.on_ping()                                           #  Ami, when an admin switched it on)
-        if not heard and self.remote(agent):               # (its program is on another PC: the adapters here cannot start
-            return                                         #  it. It gets the ping when its session is next open)
+        if not heard and self.remote(agent) and not (getattr(self, 'waker', None) and self.waker.node_for(agent)):
+            return     # (its program is on another PC: the adapters here cannot start it. Unless its person runs
+            #  the helper on that PC, it gets the ping when its session is next open)
         if not heard and getattr(self, 'waker', None) and not self.is_person(agent) and self.may_wake(agent, msg_id):
             self.waker.on_ping(agent, msg_id, why)             # (nobody listening: its harness adapter may wake it)
 
