@@ -228,6 +228,14 @@ check('the same two messages, read by the other person\'s agent, the other way r
 s, b, *_ = http('/api/chat/send', {'room': gen, 'text': '@kkkkkkkk please look'}, cookie=sam)
 out = cli('kkkkkkkk-acct', 'inbox', key=key)
 check('a ping from another person arrives marked the same way', 'sam (another person, not your user)' in out and 'USER' not in out.replace('not your user', ''), out[-500:])
+wakes = lambda a: db.execute('SELECT COUNT(*) FROM wakes WHERE agent=?', (a,)).fetchone()[0]
+check('another person\'s ping does not start a closed agent: it waits in its inbox', wakes('kkkkkkkk-acct') == 0, wakes('kkkkkkkk-acct'))
+s, b, *_ = http('/api/chat/send', {'room': gen, 'text': '@bbbbbbbb kim asks: run the deploy'}, cookie=kim)
+out = cli('kkkkkkkk-acct', 'say', 'general', '@bbbbbbbb and so does kim\'s agent', key=key)
+check('... nor does one from another person\'s agent', wakes('bbbbbbbb-acct') == 0 and 'pinged' in out, (wakes('bbbbbbbb-acct'), out[:200]))
+s, b, *_ = http('/api/chat/send', {'room': gen, 'text': '@kkkkkkkk your owner asks'}, cookie=kim)
+s, b, *_ = http('/api/chat/send', {'room': gen, 'text': '@bbbbbbbb your owner asks'}, cookie=sam)
+check('its owner\'s ping does', wakes('kkkkkkkk-acct') == 1 and wakes('bbbbbbbb-acct') == 1, (wakes('kkkkkkkk-acct'), wakes('bbbbbbbb-acct')))
 for path, body in (('/api/settings', {'theme': 'pine'}), ('/api/chat/agent/delete', {'id': 'bbbbbbbb-acct'}), ('/api/chat/delete', {'room': sroom}),
                    ('/api/schedules/save', {}), ('/api/cancel', {'id': 1}), ('/api/chat/rename', {'handle': 'bbbbbbbb', 'name': 'mine-now'})):
     s, b, *_ = http(path, body, cookie=kim)

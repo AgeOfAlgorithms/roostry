@@ -901,8 +901,21 @@ class Chat:
             heard = True                               #  it twice)
         else:
             heard = self.hand(agent)
-        if not heard and getattr(self, 'waker', None):         # (nobody listening: its harness adapter may wake it)
-            self.waker.on_ping(agent, msg_id, why)
+        if not heard and getattr(self, 'waker', None) and not self.is_person(agent) and self.may_wake(agent, msg_id):
+            self.waker.on_ping(agent, msg_id, why)             # (nobody listening: its harness adapter may wake it)
+
+    def side(self, a):
+        """the person an author stands for: a person themselves, an agent's owner; None for the hub"""
+        if a == 'system':
+            return None
+        return a if self.is_person(a) else (self.owner(self.boss() if a == BOSS else a) or 'user')
+
+    def may_wake(self, agent, msg_id):
+        """may this message start a closed agent? Only its owner's word does, or that of the owner's own agents, or the
+        hub's (a schedule). A ping from another person, or from another person's agent, waits in its inbox until it
+        is next open: starting a program on someone's PC is that person's to decide."""
+        m = self.db.execute('SELECT author FROM messages WHERE id=?', (msg_id,)).fetchone()
+        return not m or self.side(m[0]) in (None, self.side(agent))
 
     def hand(self, agent):
         """give the pings to the newest waiting listener of an agent only; the older ones stay waiting and take over
