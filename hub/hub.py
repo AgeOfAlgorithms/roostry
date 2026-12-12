@@ -566,8 +566,8 @@ class Hub:
                     if t.said != (i, t.why):
                         t.said = (i, t.why)
                         await self.send(t, ev='queued', pos=i + 1, why=t.why)
-            if self.conns or self.running or WINDOW:
-                self.last_active = time.time()
+            if self.conns or self.running or WINDOW or self.net.site:   # (a hub that other devices reach is a server:
+                self.last_active = time.time()                         #  it does not leave because this PC is quiet)
             elif time.time() - self.last_active > IDLE_EXIT:
                 log('idle: exit')
                 os._exit(0)
@@ -869,7 +869,12 @@ def make_app(hub):
                                 msg.get('error'), msg.get('open'))
         return web.json_response({'ok': ok})
 
-    app = web.Application(client_max_size=110 * 1024 * 1024, middlewares=[hub.accounts.middleware])
+    @web.middleware
+    async def in_use(req, handler):                            # (a page open in a browser is someone using the hub:
+        hub.last_active = time.time()                          #  without a window of its own it would exit as idle)
+        return await handler(req)
+
+    app = web.Application(client_max_size=110 * 1024 * 1024, middlewares=[in_use, hub.accounts.middleware])
     app.router.add_static('/vendor', os.path.join(HERE, 'vendor'))
     app.add_routes([web.get('/', page), web.get('/favicon.ico', icon), web.get('/api/state', state),
                     web.get('/api/exeicon', exe_icon), web.post('/api/cancel', cancel), web.post('/api/agent', agent), web.post('/api/node', node), web.post('/api/node/ack', node_ack)] + hub.jobs.routes() + hub.accounts.routes(os.path.join(HERE, 'account.html')) + hub.chat.routes() + hub.folders.routes() + hub.orch.routes() + hub.sched.routes())
