@@ -1,3 +1,4 @@
 aiohttp>=3.9
 psutil>=5.9
 pywebview>=5.0
+cryptography>=42

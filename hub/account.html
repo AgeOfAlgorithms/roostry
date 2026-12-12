@@ -92,6 +92,17 @@
     <div class="row" id="inv-row2"><button type="button" id="inv-new">Make an invitation code</button><span class="note" id="inv-open"></span></div>
     <div id="inv-shown" hidden><code class="secret" id="inv-val"></code><div class="note">Give it to one person. It works once, for a week.</div></div>
   </div>
+  <div class="card" id="netcard" hidden>
+    <h2>Other devices</h2>
+    <p>Roostry answers only this PC until you switch this on. Then people on your network open the address below in their browser. It goes over HTTPS only; Windows may ask once whether to allow it through the firewall.</p>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--fg);font-size:14px;margin:0"><input type="checkbox" id="net-on" style="width:auto"> Let other devices on the network reach this Roostry</label>
+    <div class="err" id="neterr" role="alert"></div>
+    <div id="net-info" hidden>
+      <div class="note">Address for other devices:</div><div id="net-urls"></div>
+      <div class="note" style="margin-top:10px">Roostry made its own certificate, so a browser warns the first time. It is the right one if the browser shows this SHA-256 fingerprint:</div>
+      <code class="secret" id="net-fp" style="font-size:11px"></code>
+    </div>
+  </div>
   <form class="card" id="pwform">
     <h2>Change password</h2>
     <label for="old">Current password</label><input id="old" type="password" autocomplete="current-password" required>
@@ -153,6 +164,9 @@ function account() {
         await post('/api/auth/person', {id: p.id, off: !p.off}); load(); }})];
       return el('tr', {}, el('td', {}, p.name, ...tags), el('td', {className: 'note'}, 'since ' + day(p.created)), el('td', {className: 'r'}, ...act));
     }));
+    const net = st.network; $('netcard').hidden = !net;
+    if (net) { $('net-on').checked = net.on; $('net-info').hidden = !net.on; $('neterr').textContent = net.error || '';
+      $('net-urls').replaceChildren(...net.urls.map(u => el('code', {className: 'secret'}, u))); $('net-fp').textContent = net.fingerprint; }
     $('inv-only').checked = st.invite_only; $('inv-row2').hidden = !st.invite_only; if (!st.invite_only) $('inv-shown').hidden = true;
     $('join-note').textContent = st.invite_only ? 'Only people you give a code can make an account.' : 'Anyone who can reach this Roostry can make an account. They start in #general and see nothing of your PC.';
     $('inv-open').textContent = st.invites ? st.invites + ' unused code' + (st.invites > 1 ? 's' : '') + ' out' : '';
@@ -178,6 +192,7 @@ $('knew').onclick = async () => {
   const r = await post('/api/auth/key', {label: $('klabel').value.trim()});
   if (r.ok) { $('kval').textContent = r.key; $('kshown').hidden = false; $('klabel').value = ''; load(); }
 };
+$('net-on').onchange = async () => { $('net-on').disabled = true; await post('/api/auth/network', {on: $('net-on').checked}); $('net-on').disabled = false; load(); };
 $('inv-only').onchange = async () => { await post('/api/auth/join', {invite_only: $('inv-only').checked}); load(); };
 $('inv-new').onclick = async () => {
   const r = await post('/api/auth/invite');

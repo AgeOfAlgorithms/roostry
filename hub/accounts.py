@@ -72,6 +72,7 @@ class BadInvite(Refused):
 class Accounts:
     def __init__(self, db, server=True, cost=N):
         self.db, self.server, self.cost = db, server, cost
+        self.net = None                       # (network.Network, given by the hub: reaching it from other devices)
         self.fails = {}                       # name or address -> (failures in a row, no more tries until)
         self.key_seen = {}                    # device key id -> when its use was last written down
         self.dummy = hash_password(secrets.token_hex(8), n=cost)   # (checked when the name is unknown: same time taken)
@@ -378,6 +379,7 @@ class Accounts:
                 if me['admin']:
                     out['people'] = self.people()
                     out['invites'] = self.invites_open()
+                    out['network'] = self.net.view() if self.net else None
             return web.json_response(out, headers={'Cache-Control': 'no-store'})
 
         async def login(req):
@@ -444,6 +446,12 @@ class Accounts:
                 return no(e, 403)
             return web.json_response({'ok': True})
 
+        async def network(req):                           # (an admin lets other devices in, or not)
+            if not req['person']['admin'] or not self.net:
+                return no('Only an admin can do that.', 403)
+            err = await self.net.set(bool((await req.json()).get('on')))
+            return web.json_response({'ok': not err, 'error': err, 'network': self.net.view()})
+
         async def person_off(req):
             b = await req.json()
             try:
@@ -494,6 +502,6 @@ class Accounts:
         return [web.get('/login', login_page), web.get('/logo.svg', logo), web.get('/api/up', up), web.get('/account', account_page), web.get('/api/auth/state', state),
                 web.post('/api/auth/login', server_only(login)), web.post('/api/auth/signup', server_only(signup)),
                 web.post('/api/auth/logout', signed(logout)), web.post('/api/auth/password', signed(password)),
-                web.post('/api/auth/invite', signed(invite)), web.post('/api/auth/person', signed(person_off)), web.post('/api/auth/join', signed(join_mode)),
+                web.post('/api/auth/invite', signed(invite)), web.post('/api/auth/person', signed(person_off)), web.post('/api/auth/join', signed(join_mode)), web.post('/api/auth/network', signed(network)),
                 web.post('/api/auth/picture', signed(picture)), web.post('/api/auth/picture/remove', signed(picture_remove)),
                 web.post('/api/auth/key', signed(key_new)), web.post('/api/auth/key/revoke', signed(key_revoke))]

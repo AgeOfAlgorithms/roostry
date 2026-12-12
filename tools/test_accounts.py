@@ -18,7 +18,8 @@ ROOT = os.path.dirname(HERE)
 HUBCLI = os.path.join(HERE, 'hub.py')
 TMP = tempfile.mkdtemp(prefix='hubacct')
 PORT = 47975
-BASE = dict(os.environ, TURN_TEST='1', TURN_PORT=str(PORT), TURN_DIR=TMP, HUB_CLAUDE_HOME=os.path.join(TMP, 'claude'))
+BASE = dict(os.environ, TURN_TEST='1', TURN_PORT=str(PORT), TURN_DIR=TMP, HUB_CLAUDE_HOME=os.path.join(TMP, 'claude'),
+            ROOSTRY_NET_HOST='127.0.0.1')       # (the https port of the test never opens to the network)
 for k in ('HUB_AGENT', 'HUB_SESSION', 'HUB_HARNESS', 'ROOSTRY_SESSION'):
     BASE.pop(k, None)
 os.makedirs(os.path.join(TMP, 'claude'))
@@ -292,6 +293,46 @@ s2, b2, *_ = http('/api/auth/state', cookie=kim)
 check('its owner can', b2.get('keys') == [], b2)
 out = cli('kkkkkkkk-acct', 'who', key=key)
 check('a revoked key is refused', 'not valid' in out, out[:300])
+
+# ---- other devices: https only, when an admin says so
+import socket
+import ssl
+
+
+def port_open(p):
+    try:
+        socket.create_connection(('127.0.0.1', p), timeout=1).close()
+        return True
+    except OSError:
+        return False
+
+
+check('until an admin says so, nothing listens for other devices', not port_open(PORT + 2))
+s, b, *_ = http('/api/auth/network', {'on': True}, cookie=kim)
+check('only an admin can let other devices in', s == 403 and not port_open(PORT + 2), (s, b))
+s, b, *_ = http('/api/auth/network', {'on': True}, cookie=sam)
+net = b.get('network') or {}
+check('the admin switches it on', s == 200 and b.get('ok') and net.get('on') and net.get('fingerprint') and net.get('urls'), b)
+ctx = ssl.create_default_context(cafile=os.path.join(TMP, 'tls', 'cert.pem'))       # (trusting only Roostry's own certificate)
+try:
+    with urllib.request.urlopen('https://localhost:%d/api/up' % (PORT + 2), timeout=10, context=ctx) as r:
+        got = json.loads(r.read())
+except Exception as e:
+    got = repr(e)
+check('other devices get it over https, with a certificate for this PC', got == {'ok': True, 'roostry': True}, got)
+try:
+    urllib.request.urlopen('http://localhost:%d/api/up' % (PORT + 2), timeout=5).read()
+    plain = True
+except Exception:
+    plain = False
+check('... and never in the clear on that port', not plain)
+req = urllib.request.Request('https://localhost:%d/api/auth/login' % (PORT + 2), headers={'Content-Type': 'application/json', 'X-Hub': '1'},
+                             data=json.dumps({'name': 'lee', 'password': 'a third long pw 33'}).encode())
+with urllib.request.urlopen(req, timeout=10, context=ctx) as r:
+    sc = r.headers.get('Set-Cookie') or ''
+check('a cookie given over https is sent back over https only', 'Secure' in sc and 'HttpOnly' in sc, sc[:120])
+s, b, *_ = http('/api/auth/network', {'on': False}, cookie=sam)
+check('the admin switches it off again', s == 200 and not port_open(PORT + 2), (s, b))
 
 # ---- closing an account, changing a password
 kid_kim = [p['id'] for p in http('/api/auth/state', cookie=sam)[1]['people'] if p['name'] == 'kim'][0]

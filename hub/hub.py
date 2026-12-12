@@ -40,6 +40,7 @@ from wake import Wake  # noqa: E402
 import exeicon  # noqa: E402
 import adapters  # noqa: E402
 import accounts  # noqa: E402
+import network  # noqa: E402
 
 CLAUDE_HOME = os.environ.get('HUB_CLAUDE_HOME') or os.path.join(os.path.expanduser('~'), '.claude')   # (Claude Code's sessions, transcripts, skills)
 
@@ -334,7 +335,9 @@ class Hub:
             if 'exe' not in [r[1] for r in self.db.execute('PRAGMA table_info(%s)' % table)]:
                 self.db.execute('ALTER TABLE %s ADD COLUMN exe TEXT' % table)
         self.db.commit()
-        self.accounts = accounts.Accounts(self.db)                   # (Server mode: people and sign-in; idle in Local mode)
+        self.net = network.Network(DATA, HTTP + 1, log)              # (other devices: https, when an admin switches it on)
+        self.accounts = accounts.Accounts(self.db)
+        self.accounts.net = self.net                   # (Server mode: people and sign-in; idle in Local mode)
         self.chat = Chat(self, ROOT, DATA)
         self.chat.waker = Wake(self.chat, ROOT, DATA, HTTP, log)     # (waking agents nobody listens for: wake.py)
         self.folders = Folders(self, ROOT, DATA)
@@ -797,6 +800,11 @@ async def serve():
     # (tasks that were waiting or running when an earlier hub stopped never ended: close their rows)
     hub.db.execute("UPDATE tasks SET how='lost', ended=? WHERE ended IS NULL", (time.time(),))
     hub.db.commit()
+    hub.net.runner = runner
+    if hub.net.wanted():                                          # (other devices were switched on: again after a restart)
+        why = await hub.net.start()
+        if why:
+            log('other devices: ' + why)
     Monitor(hub).start()
     log('hub up on port %d (http %d), pid %d%s' % (PORT, HTTP, os.getpid(), ', window' if WINDOW else ''))
     watch = asyncio.create_task(hub.chat.waker.watch_working())    # (kept: a task nobody holds can be collected)
