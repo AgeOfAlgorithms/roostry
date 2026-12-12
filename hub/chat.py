@@ -427,6 +427,17 @@ class Chat:
         folders = getattr(self.hub, 'folders', None)
         waker = getattr(self, 'waker', None)
         out, boss = [], None
+        cans, models = {}, {}                  # (asked once per program and per folder, not once per agent: each answer
+                                               #  reads files, and the window asks for this list every 1.5 s)
+        def can(h):
+            if h not in cans:
+                cans[h] = waker.can(h)[0] if waker else []
+            return cans[h]
+
+        def model_of(folder):
+            if folder and folder not in models:
+                models[folder] = folders.model_of(folder)
+            return models.get(folder)
         latest = {ag: (ok, err, done) for ag, ok, err, done in self.db.execute(   # (each agent's latest wake)
             'SELECT agent, ok, error, done FROM wakes WHERE id IN (SELECT MAX(id) FROM wakes GROUP BY agent)')}
         gone = {ag: done for ag, (ok, err, done) in latest.items()   # (its program said the conversation no longer
@@ -446,7 +457,7 @@ class Chat:
                  'open': kind != 'claude' or agent[:8] in names,
                  'listening': bool(self.listeners.get(agent)), 'model': model or '', 'working': self.working(agent),
                  'harness': harness or ('claude-code' if kind == 'claude' else ''), 'folder': folder,
-                 'wake': waker.can(harness or ('claude-code' if kind == 'claude' else ''))[0] if waker else [], 'folder_model': folders.model_of(folder) if folder else None,
+                 'wake': can(harness or ('claude-code' if kind == 'claude' else '')), 'folder_model': model_of(folder),
                  'gone': bool(agent in gone and last < (gone[agent] or 0)),
                  'wake_failed': failed[agent][0][:200] if agent in failed and last < failed[agent][1] else ''}
             if agent == holder:
