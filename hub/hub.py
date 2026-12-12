@@ -41,6 +41,7 @@ import exeicon  # noqa: E402
 import adapters  # noqa: E402
 import accounts  # noqa: E402
 import network  # noqa: E402
+import ami_server  # noqa: E402
 
 CLAUDE_HOME = os.environ.get('HUB_CLAUDE_HOME') or os.path.join(os.path.expanduser('~'), '.claude')   # (Claude Code's sessions, transcripts, skills)
 
@@ -339,6 +340,10 @@ class Hub:
         self.accounts = accounts.Accounts(self.db)
         self.accounts.net = self.net                   # (Server mode: people and sign-in; idle in Local mode)
         self.chat = Chat(self, ROOT, DATA)
+        self.chat.acting_for = None
+        self.chat.server_ami = self.accounts.ami = ami_server.ServerAmi(self.chat, DATA, log)   # (Ami played by the hub, when an admin
+        if os.environ.get('ROOSTRY_AMI_FAKE'):                        #  switched it on; the tests: a stand-in for the API)
+            self.chat.server_ami.client_for = ami_server.fake_client
         self.chat.waker = Wake(self.chat, ROOT, DATA, HTTP, log)     # (waking agents nobody listens for: wake.py)
         self.folders = Folders(self, ROOT, DATA)
         self.folders.upgrade(log)                                     # (joined folders get hooks added since they joined)

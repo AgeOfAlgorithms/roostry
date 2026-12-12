@@ -19,7 +19,7 @@ HUBCLI = os.path.join(HERE, 'hub.py')
 TMP = tempfile.mkdtemp(prefix='hubacct')
 PORT = 47975
 BASE = dict(os.environ, TURN_TEST='1', TURN_PORT=str(PORT), TURN_DIR=TMP, HUB_CLAUDE_HOME=os.path.join(TMP, 'claude'),
-            ROOSTRY_NET_HOST='127.0.0.1')       # (the https port of the test never opens to the network)
+            ROOSTRY_NET_HOST='127.0.0.1', ROOSTRY_AMI_FAKE='ssssssss')   # (a stand-in for the model API)       # (the https port of the test never opens to the network)
 for k in ('HUB_AGENT', 'HUB_SESSION', 'HUB_HARNESS', 'ROOSTRY_SESSION'):
     BASE.pop(k, None)
 os.makedirs(os.path.join(TMP, 'claude'))
@@ -296,6 +296,50 @@ s2, b2, *_ = http('/api/auth/state', cookie=kim)
 check('its owner can', b2.get('keys') == [], b2)
 out = cli('kkkkkkkk-acct', 'who', key=key)
 check('a revoked key is refused', 'not valid' in out, out[:300])
+
+# ---- Ami played by the hub itself, when no session holds the role
+import time
+
+
+def ami_lines():
+    return [m['text'] for m in http('/api/chat?room=%d' % gen, cookie=sam)[1]['messages'] if m['author'] == 'orchestrator' and not m['text'].startswith('Hi, I')]
+
+
+def wait_for(f, secs=15):
+    t0 = time.time()
+    while time.time() - t0 < secs and not f():
+        time.sleep(0.5)
+    return f()
+
+
+cli('ssssssss-acct', 'who')
+http('/api/chat/invite', {'room': gen, 'invite': ['ssssssss']}, cookie=sam)
+db.execute("UPDATE inbox SET read=1 WHERE agent='orchestrator' AND read IS NULL")   # (what earlier checks left waiting for the role)
+db.commit()
+s, b, *_ = http('/api/chat/send', {'room': gen, 'text': 'who can look at the build?'}, cookie=sam)
+time.sleep(4)
+check('without a key, nobody plays Ami: a message without an @ waits', ami_lines() == [], ami_lines())
+s, b, *_ = http('/api/auth/ami', {'on': True, 'key': 'sk-test-secret-123'}, cookie=kim)
+check('only an admin can switch the hub\'s own Ami on', s == 403, (s, b))
+s, b, *_ = http('/api/auth/ami', {'on': True, 'key': 'sk-test-secret-123'}, cookie=sam)
+v = b.get('ami') or {}
+check('the admin enters an API key and switches it on', s == 200 and v.get('on') and v.get('has_key'), b)
+st_admin = http('/api/auth/state', cookie=sam)[1]
+check('the key is never sent back to a page, nor logged', 'sk-test-secret' not in json.dumps(b) + json.dumps(st_admin)
+      and 'sk-test-secret' not in open(os.path.join(TMP, 'hub.log'), encoding='utf-8', errors='replace').read())
+check('what was waiting for the role is taken up', wait_for(lambda: len(ami_lines()) == 1) and '@ssssssss' in ami_lines()[0], ami_lines())
+check('... with the means of the person who wrote it: the admin\'s message starts the admin\'s closed agent',
+      wait_for(lambda: wakes('ssssssss-acct') == 1), wakes('ssssssss-acct'))
+db.execute("DELETE FROM wakes WHERE agent='ssssssss-acct'")
+db.commit()
+s, b, *_ = http('/api/chat/send', {'room': gen, 'text': 'kim here: someone deploy this for me'}, cookie=kim)
+check('another person\'s message is passed on too', wait_for(lambda: len(ami_lines()) == 2), ami_lines())
+time.sleep(1)
+check('... but cannot start the admin\'s closed agent through Ami', wakes('ssssssss-acct') == 0, wakes('ssssssss-acct'))
+s, b, *_ = http('/api/auth/ami', {'on': False}, cookie=sam)
+s, b, *_ = http('/api/chat/send', {'room': gen, 'text': 'and now nobody plays Ami again'}, cookie=sam)
+time.sleep(4)
+check('switched off, it does nothing', len(ami_lines()) == 2 and not http('/api/auth/state', cookie=sam)[1]['ami']['on'], ami_lines())
 
 # ---- other devices: https only, when an admin says so
 import socket

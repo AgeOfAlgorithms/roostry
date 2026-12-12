@@ -898,6 +898,8 @@ class Chat:
             heard = True                               #  it twice)
         else:
             heard = self.hand(agent)
+        if not heard and agent == BOSS and getattr(self, 'server_ami', None):   # (nobody holds the role: the hub's own
+            self.server_ami.on_ping()                                           #  Ami, when an admin switched it on)
         if not heard and getattr(self, 'waker', None) and not self.is_person(agent) and self.may_wake(agent, msg_id):
             self.waker.on_ping(agent, msg_id, why)             # (nobody listening: its harness adapter may wake it)
 
@@ -912,6 +914,8 @@ class Chat:
         hub's (a schedule). A ping from another person, or from another person's agent, waits in its inbox until it
         is next open: starting a program on someone's PC is that person's to decide."""
         m = self.db.execute('SELECT author FROM messages WHERE id=?', (msg_id,)).fetchone()
+        if m and m[0] == BOSS and getattr(self, 'acting_for', None):      # (the hub's own Ami, passing on a person's
+            return self.acting_for == self.side(agent)                    #  request: with that person's means, no more)
         return not m or self.side(m[0]) in (None, self.side(agent))
 
     def hand(self, agent):
