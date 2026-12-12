@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Roostry</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.ico">
+<style>
+  :root { --bg: #141a18; --panel: #1b2320; --panel2: #232d29; --line: #2f3b36; --fg: #e7e2d6; --dim: #919d97;
+    --ok: #64b89b; --bad: #ef6a5a; --acc: #4fa98a; --on-acc: #0f1513; --hover: #2b3732; }
+  @media (prefers-color-scheme: light) { :root { --bg: #f5f2eb; --panel: #fbf9f4; --panel2: #ece7dc; --line: #dad3c4;
+    --fg: #182420; --dim: #5b6761; --ok: #2e7d5b; --bad: #b3261e; --acc: #1f5c4a; --on-acc: #f5f2eb; --hover: #e3ddd0; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 "Segoe UI", system-ui, sans-serif;
+    min-height: 100vh; display: flex; align-items: flex-start; justify-content: center; padding: 8vh 16px 40px; }
+  main { width: 100%; max-width: 420px; }
+  main.wide { max-width: 640px; }
+  .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+  .brand img { width: 44px; height: 44px; }
+  .brand b { font-size: 22px; letter-spacing: .2px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 22px; margin-bottom: 16px; }
+  h1 { font-size: 17px; margin: 0 0 4px; }
+  h2 { font-size: 14px; margin: 0 0 10px; }
+  p { margin: 0 0 14px; color: var(--dim); }
+  label { display: block; font-size: 12px; color: var(--dim); margin: 12px 0 4px; }
+  input { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px;
+    padding: 9px 11px; font: inherit; }
+  input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+  button { font: inherit; font-size: 13px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2);
+    color: var(--fg); padding: 8px 14px; cursor: pointer; }
+  button:hover { background: var(--hover); }
+  button.go { background: var(--acc); border-color: var(--acc); color: var(--on-acc); font-weight: 600; }
+  button.go:hover { filter: brightness(1.08); }
+  button:disabled { opacity: .55; cursor: default; }
+  .row { display: flex; gap: 10px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
+  .row .grow { flex: 1; }
+  a, button.link { color: var(--acc); background: none; border: 0; padding: 0; cursor: pointer; font: inherit; text-decoration: none; }
+  a:hover, button.link:hover { text-decoration: underline; background: none; }
+  .err { color: var(--bad); margin-top: 12px; min-height: 1.5em; }
+  .note { color: var(--dim); font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 7px 0; border-top: 1px solid var(--line); vertical-align: middle; }
+  td.r { text-align: right; white-space: nowrap; }
+  .tag { font-size: 11px; border: 1px solid var(--line); border-radius: 99px; padding: 1px 8px; color: var(--dim); margin-left: 6px; }
+  code.secret { display: block; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px;
+    margin: 8px 0; word-break: break-all; font: 13px Consolas, monospace; user-select: all; }
+  [hidden] { display: none !important; }
+</style></head>
+<body><main id="main">
+<div class="brand"><img src="/logo.svg" alt=""><b>Roostry</b></div>
+
+<form class="card" id="signin" hidden>
+  <h1 id="si-title">Sign in</h1>
+  <p id="si-sub">This Roostry is shared. Sign in to see your rooms and agents.</p>
+  <label for="name">Name</label><input id="name" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+  <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required>
+  <div id="new-only" hidden>
+    <label for="pw2">Password again</label><input id="pw2" type="password" autocomplete="new-password">
+    <div id="inv-row"><label for="inv">Invitation code</label><input id="inv" autocomplete="off" spellcheck="false"></div>
+    <div class="note" style="margin-top:8px">At least 10 characters. Roostry keeps only a scrambled form of it that cannot be turned back.</div>
+  </div>
+  <div class="err" id="err" role="alert"></div>
+  <div class="row"><button class="go" id="go">Sign in</button><span class="grow"></span>
+    <button type="button" class="link" id="swap">I have an invitation code</button></div>
+</form>
+
+<div id="account" hidden>
+  <div class="card">
+    <h1 id="hello"></h1>
+    <p id="role"></p>
+    <div class="row" style="margin-top:0"><button type="button" class="go" onclick="location.href='/'">Open Roostry</button>
+      <button type="button" id="out">Sign out</button></div>
+  </div>
+  <div class="card">
+    <h2>Your PCs</h2>
+    <p>A device key tells Roostry that the agents on a PC are yours. Make one for each PC you run agents on. It is shown once; anyone who has it can register agents in your name, so keep it like a password.</p>
+    <table id="keys"></table>
+    <div class="row"><input id="klabel" placeholder="Which PC (for example: office desktop)" class="grow" style="width:auto" maxlength="60">
+      <button type="button" id="knew">Make a key</button></div>
+    <div id="kshown" hidden><code class="secret" id="kval"></code><div class="note">Copy it now. It will not be shown again.</div></div>
+  </div>
+  <div class="card" id="admin" hidden>
+    <h2>People</h2>
+    <table id="people"></table>
+    <div class="row"><button type="button" id="inv-new">Make an invitation code</button><span class="note" id="inv-open"></span></div>
+    <div id="inv-shown" hidden><code class="secret" id="inv-val"></code><div class="note">Give it to one person. It works once, for a week.</div></div>
+  </div>
+  <form class="card" id="pwform">
+    <h2>Change password</h2>
+    <label for="old">Current password</label><input id="old" type="password" autocomplete="current-password" required>
+    <label for="new1">New password</label><input id="new1" type="password" autocomplete="new-password" required>
+    <label for="new2">New password again</label><input id="new2" type="password" autocomplete="new-password" required>
+    <div class="err" id="pwerr" role="alert"></div>
+    <div class="row" style="margin-top:6px"><button>Change it</button><span class="note">You are signed out everywhere and sign in again.</span></div>
+  </form>
+</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const post = (url, body) => fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Hub': '1'},
+  body: JSON.stringify(body || {})}).then(async r => ({status: r.status, ...(await r.json().catch(() => ({})))}));
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids); return e; };
+const day = t => new Date(t * 1000).toLocaleDateString();
+let mode = 'in', st = null;                                   // in: sign in; new: with an invitation; first: the first account
+
+function showMode() {
+  const fresh = mode !== 'in';
+  $('new-only').hidden = !fresh; $('inv-row').hidden = mode === 'first'; $('swap').hidden = mode === 'first';
+  $('pw').autocomplete = fresh ? 'new-password' : 'current-password';
+  $('si-title').textContent = mode === 'first' ? 'Set up this Roostry' : fresh ? 'Create your account' : 'Sign in';
+  $('si-sub').textContent = mode === 'first' ? 'Nobody has an account here yet. The first one is the admin, who invites the others.'
+    : fresh ? 'An admin of this Roostry gave you a code. It works once.' : 'This Roostry is shared. Sign in to see your rooms and agents.';
+  $('go').textContent = fresh ? 'Create account' : 'Sign in';
+  $('swap').textContent = fresh ? 'I have an account' : 'I have an invitation code';
+  $('err').textContent = '';
+}
+$('swap').onclick = () => { mode = mode === 'in' ? 'new' : 'in'; showMode(); };
+$('signin').onsubmit = async e => {
+  e.preventDefault();
+  if (mode !== 'in' && $('pw').value !== $('pw2').value) { $('err').textContent = 'The two passwords are not the same.'; return; }
+  $('go').disabled = true;
+  const r = await post(mode === 'in' ? '/api/auth/login' : '/api/auth/signup',
+    {name: $('name').value.trim(), password: $('pw').value, invite: $('inv').value.trim()}).catch(() => ({error: 'No answer from Roostry.'}));
+  $('go').disabled = false;
+  if (r.ok) location.href = mode === 'in' ? '/' : '/account'; else $('err').textContent = r.error || 'That did not work.';
+};
+
+function account() {
+  const me = st.me;
+  $('main').classList.add('wide');
+  $('hello').textContent = 'Signed in as ' + me.name;
+  $('role').textContent = me.admin ? 'You are an admin of this Roostry: you invite people and can close accounts.' : 'Your account on this Roostry.';
+  $('keys').replaceChildren(...(st.keys.length ? st.keys : [null]).map(k => k
+    ? el('tr', {}, el('td', {}, k.label), el('td', {className: 'note'}, 'made ' + day(k.created) + (k.last ? ', last used ' + day(k.last) : ', not used yet')),
+        el('td', {className: 'r'}, el('button', {type: 'button', textContent: 'Revoke', onclick: async () => {
+          if (confirm('Revoke the key "' + k.label + '"? Agents on that PC can no longer register as yours.')) { await post('/api/auth/key/revoke', {id: k.id}); load(); } }})))
+    : el('tr', {}, el('td', {className: 'note'}, 'No keys yet.'))));
+  $('admin').hidden = !me.admin;
+  if (me.admin) {
+    $('people').replaceChildren(...st.people.map(p => {
+      const tags = [p.admin && 'admin', p.off && 'closed'].filter(Boolean).map(t => el('span', {className: 'tag'}, t));
+      const act = p.name === me.name ? [] : [el('button', {type: 'button', textContent: p.off ? 'Reopen' : 'Close account', onclick: async () => {
+        if (!p.off && !confirm('Close the account of ' + p.name + '? They are signed out and cannot sign in until you reopen it.')) return;
+        await post('/api/auth/person', {id: p.id, off: !p.off}); load(); }})];
+      return el('tr', {}, el('td', {}, p.name, ...tags), el('td', {className: 'note'}, 'since ' + day(p.created)), el('td', {className: 'r'}, ...act));
+    }));
+    $('inv-open').textContent = st.invites ? st.invites + ' unused code' + (st.invites > 1 ? 's' : '') + ' out' : '';
+  }
+}
+$('out').onclick = async () => { await post('/api/auth/logout'); location.href = '/login'; };
+$('knew').onclick = async () => {
+  const r = await post('/api/auth/key', {label: $('klabel').value.trim()});
+  if (r.ok) { $('kval').textContent = r.key; $('kshown').hidden = false; $('klabel').value = ''; load(); }
+};
+$('inv-new').onclick = async () => {
+  const r = await post('/api/auth/invite');
+  if (r.ok) { $('inv-val').textContent = r.code; $('inv-shown').hidden = false; load(); }
+};
+$('pwform').onsubmit = async e => {
+  e.preventDefault();
+  if ($('new1').value !== $('new2').value) { $('pwerr').textContent = 'The two new passwords are not the same.'; return; }
+  const r = await post('/api/auth/password', {old: $('old').value, new: $('new1').value});
+  if (r.ok) location.href = '/login'; else $('pwerr').textContent = r.error || 'That did not work.';
+};
+
+async function load() {
+  st = await fetch('/api/auth/state').then(r => r.json());
+  if (!st.server) { location.href = '/'; return; }
+  $('signin').hidden = !!st.me; $('account').hidden = !st.me;
+  if (st.me) account(); else { if (st.first) mode = 'first'; showMode(); $('name').focus(); }
+}
+load();
+</script>
+</body></html>

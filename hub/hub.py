@@ -39,6 +39,7 @@ from orch import Orch  # noqa: E402
 from wake import Wake  # noqa: E402
 import exeicon  # noqa: E402
 import adapters  # noqa: E402
+import accounts  # noqa: E402
 
 CLAUDE_HOME = os.environ.get('HUB_CLAUDE_HOME') or os.path.join(os.path.expanduser('~'), '.claude')   # (Claude Code's sessions, transcripts, skills)
 
@@ -333,6 +334,7 @@ class Hub:
             if 'exe' not in [r[1] for r in self.db.execute('PRAGMA table_info(%s)' % table)]:
                 self.db.execute('ALTER TABLE %s ADD COLUMN exe TEXT' % table)
         self.db.commit()
+        self.accounts = accounts.Accounts(self.db)                   # (Server mode: people and sign-in; idle in Local mode)
         self.chat = Chat(self, ROOT, DATA)
         self.chat.waker = Wake(self.chat, ROOT, DATA, HTTP, log)     # (waking agents nobody listens for: wake.py)
         self.folders = Folders(self, ROOT, DATA)
@@ -765,10 +767,10 @@ def make_app(hub):
         body = await req.json()
         return web.json_response({'ok': await hub.cancel(int(body.get('id') or 0))})
 
-    app = web.Application(client_max_size=110 * 1024 * 1024)
+    app = web.Application(client_max_size=110 * 1024 * 1024, middlewares=[hub.accounts.middleware])
     app.router.add_static('/vendor', os.path.join(HERE, 'vendor'))
     app.add_routes([web.get('/', page), web.get('/favicon.ico', icon), web.get('/api/state', state),
-                    web.get('/api/exeicon', exe_icon), web.post('/api/cancel', cancel)] + hub.chat.routes() + hub.folders.routes() + hub.orch.routes() + hub.sched.routes())
+                    web.get('/api/exeicon', exe_icon), web.post('/api/cancel', cancel)] + hub.accounts.routes(os.path.join(HERE, 'account.html')) + hub.chat.routes() + hub.folders.routes() + hub.orch.routes() + hub.sched.routes())
     return app
 
 
