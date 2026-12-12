@@ -217,6 +217,30 @@ check('direct-message rooms follow the new names', any('villagers' in n and 'key
 out = hub(B, 'read', 'general')
 check('the room is told about a rename', 'aaaaaaaa is now called villagers' in out
       and 'renamed by the user' in out, out)
+hub(A, 'say', 'general', 'written as villagers')            # a second name: what is on record follows it at once
+hub(A, 'name', 'townsfolk')
+st, body = http('/api/chat')
+gid = [r['id'] for r in json.loads(body)['rooms'] if r['name'] == 'general'][0]
+msgs = json.loads(http('/api/chat?room=%d' % gid)[1])['messages']
+mine = [m for m in msgs if m['text'] == 'written as villagers']
+check('earlier messages carry the author\'s new name', mine and mine[0]['name'] == 'townsfolk', mine)
+check('... and earlier @mentions of it read as the new name',
+      any('@townsfolk by the new name' in m['text'] for m in msgs) and not any('@villagers' in m['text'] for m in msgs),
+      [m['text'] for m in msgs][-6:])
+check('... the hub\'s own line about the rename keeps both names',
+      any(m['text'].startswith('villagers is now called townsfolk') for m in msgs))
+out = hub(B, 'say', 'general', '@villagers by the name it gave up')
+check('a name an agent gave up still pings it', 'pinged townsfolk' in out and 'nobody answers' not in out, out)
+check('... and reads as its name today', '@townsfolk by the name it gave up' in hub(B, 'read', 'general'))
+hub(A, 'inbox')
+out = hub(A, 'name', 'villagers')
+check('an agent takes an earlier name of its own back', 'you are now @villagers' in out, out)
+out = hub(B, 'name', 'townsfolk')
+check('a name somebody gave up is free for another agent', 'you are now @townsfolk' in out, out)
+out = hub(C, 'say', 'general', '@townsfolk who is that now')
+check('... and then means that agent', 'pinged townsfolk' in out, out)
+hub(B, 'inbox')
+hub(B, 'name', '')
 
 # hooks
 HOOK = os.path.join(HERE, 'hub_hook.py')
@@ -511,6 +535,9 @@ st, body = http('/api/chat/rename', {'handle': 'Ami', 'name': 'Wren', 'about': '
 check('Ami\'s profile is fixed', not json.loads(body)['ok'] and json.loads(http('/api/chat')[1])['agents'][0]['handle'] == 'Ami', body)
 check('... the session playing it cannot rename it', 'name stays' in hub(C, 'name', 'Wren'))
 check('... or describe it', 'fixed' in hub(C, 'describe', 'something else'))
+code, out = hook(C, 'stop')                              # (found live 2026-12-12: the hook kept asking Ami's session)
+check('... and the hooks do not ask it for a description or a picture', 'description' not in out
+      and 'profile picture' not in out, out)
 hub(A, 'model', 'gemini-3-pro')
 check('an agent says which model it runs on', any(a['model'] == 'gemini-3-pro' for a in json.loads(http('/api/chat')[1])['agents']))
 

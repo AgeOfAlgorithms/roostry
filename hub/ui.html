@@ -1286,7 +1286,11 @@ async function loadFolders() {
     h('tbody', {}, r.folders.map(f => h('tr', {class: f.exists ? '' : 'bad'},
       h('td', {class: 'nowrap'}, f.name), h('td', {class: 'job path'}, f.path),
       h('td', {class: 'nowrap'}, !f.exists ? 'folder is gone' : f.hooks ? (f.committed ? 'installed (in the repo)' : 'installed') : 'missing'),
-      h('td', {}, f.home ? h('span', {class: 'dim'}, 'the hub lives here') :
+      h('td', {}, f.home ? h('span', {class: 'dim'}, 'the hub lives here ') : null,
+        f.home && f.exists && !f.hooks ?                // (the hub's own folder is always listed: its hooks are added here)
+          h('button', {class: 'x', title: 'Write the three hooks into this folder\'s .claude/settings.local.json', onclick: async () => {
+            const r = await post('/api/folders/add', {path: f.path}); if (!r.ok) alert(r.error); loadFolders(); }}, 'Install hooks') :
+        f.home && (f.committed || !f.hooks) ? null :
         h('button', {class: 'x', onclick: async () => {
           if (!await ask('Remove the hooks from this folder?', f.path, 'Remove')) return;
           await post('/api/folders/remove', {path: f.path}); loadFolders(); }}, 'Remove')))))));
@@ -1713,7 +1717,10 @@ async function pollChat() {
     const seen = view === 'chat' && !document.hidden && !chat.searching ? 1 : 0;
     const r = await (await fetch('/api/chat?room=' + (chat.room || '') + '&after=' + chat.last + '&seen=' + seen,
                                  {cache: 'no-store'})).json();
+    const renamed = r.agents.some(a => chat.names && chat.names[a.id] && chat.names[a.id] !== a.handle);   // (a new name:
+    chat.names = Object.fromEntries(r.agents.map(a => [a.id, a.handle]));         //  the messages on screen follow at once)
     chat.rooms = r.rooms; chat.agents = r.agents; chat.asks = r.asks || []; refreshPics();
+    if (renamed && chat.loaded && !chat.searching) { chat.last = 0; chat.prev = null; chat.redraw = true; polling = false; return pollChat(); }
     const stDis = JSON.parse(localStorage.getItem('stdis') || '[]');               // (lines the user closed with ×)
     const st = (r.status || []).filter(x => x.state !== 'replied' && !stDis.includes(x.name + ':' + x.msg)), ty = $('typing');   // (what became of your requests here)
     ty.hidden = !st.length || chat.searching;
@@ -1748,9 +1755,12 @@ async function pollChat() {
     }
     if (!chat.searching && r.messages.length) {
       const box = $('msgs'), stick = !chat.loaded || box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+      const below = box.scrollHeight - box.scrollTop;
+      if (chat.redraw) box.replaceChildren();                // (drawn again under the new names, where the user was reading)
       r.messages.forEach(m => { if (m.id > chat.last) { box.append(renderMsg(m)); chat.last = m.id; } });
-      if (stick) box.scrollTop = box.scrollHeight;
+      if (stick) box.scrollTop = box.scrollHeight; else if (chat.redraw) box.scrollTop = box.scrollHeight - below;
     }
+    chat.redraw = false;
     if (!chat.loaded && !chat.searching) {
       chat.loaded = true;
       if (!$('msgs').children.length) $('msgs').append(h('div', {class: 'hint', style: 'padding:14px 0'}, 'No messages here yet.'));
