@@ -157,9 +157,11 @@ class Accounts:
         return not self.db.execute('SELECT 1 FROM people LIMIT 1').fetchone()
 
     def invite_only(self):
-        """must a new person bring an invitation code? Off unless an admin switched it on"""
+        """must a new person bring an invitation code? Yes, unless an admin switched it off (the user, 2026-12-12:
+        "let's keep the invitation code for now" - an account can start turns of Ami on the server's API key, and
+        reach people's agents, which reading only one's own rooms does not cover)"""
         r = self.db.execute("SELECT v FROM account_opts WHERE k='invite_only'").fetchone()
-        return bool(r and r[0] == '1')
+        return not (r and r[0] == '0')
 
     def set_invite_only(self, by, on):
         if not (self.person(by) or {}).get('admin'):

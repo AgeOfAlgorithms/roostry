@@ -126,9 +126,13 @@ check('the session token is kept only as a hash', tok and sam not in tok, tok)
 log = open(os.path.join(TMP, 'hub.log'), encoding='utf-8', errors='replace').read()
 check('neither is in the log', 'long enough' not in log and sam not in log)
 
-# ---- more people: anyone who can reach the hub, unless an admin asks for invitation codes
+# ---- more people: with an invitation code from an admin, unless an admin opens joining to anyone who can reach the hub
 s, b, *_ = http('/api/auth/state')
-check('joining is open unless an admin says otherwise', b.get('invite_only') is False, b)
+check('joining needs an invitation code unless an admin says otherwise', b.get('invite_only') is True, b)
+s, b, *_ = http('/api/auth/signup', {'name': 'lee', 'password': 'a third long pw 33'})
+check('... so nobody joins without one', s == 403 and 'invitation' in b.get('error', ''), (s, b))
+s, b, *_ = http('/api/auth/join', {'invite_only': False}, cookie=sam)
+check('the admin can open joining', s == 200 and http('/api/auth/state')[1].get('invite_only') is False, (s, b))
 s, b, lee, *_ = http('/api/auth/signup', {'name': 'lee', 'password': 'a third long pw 33'})
 check('a second person joins without a code', s == 200 and lee, (s, b))
 s, b, *_ = http('/api/auth/join', {'invite_only': True}, cookie=lee)
