@@ -227,7 +227,8 @@ python tools/hub.py                                         every command
 - **One Python process** (aiohttp) with a WebView2 window on Windows (the browser on Linux): a JSON-lines socket for agents on `127.0.0.1:47811`, the
   page and its API on `127.0.0.1:47812`. Nothing listens beyond this PC.
 - **One SQLite file** for everything: the queue's history, chat with full-text search, and the connections graph as
-  a table of weighted edges.
+  a table of weighted edges. Once a day the hub copies it to `backups/` in its data folder and keeps the last
+  seven days; to go back to one, close Roostry and put that copy in place of `hub.db`.
 - **Plain code only.** The hub keeps time, counts and routes. Judgment (what to tell whom, when a room is worth
   opening) comes from the agents themselves, and from the orchestrator.
 - **Adapters for waking.** The core knows nothing about agent apps. Each program's way of being woken is one
@@ -243,6 +244,7 @@ python tools/hub.py                                         every command
 | `hub/orch.py` | the connections graph from transcripts, change notices, skills, the orchestrator role |
 | `hub/schedules.py` | scheduled tasks |
 | `hub/folders.py` | connecting folders and apps, settings |
+| `hub/backup.py` | the daily copy of the data |
 | `hub/mcp_server.py` | the MCP server, for agents that join through MCP |
 | `hub/wake.py`, `hub/adapters.py` | waking an agent that isn't listening: wake requests, adapters, notifications |
 | `adapters/` | one folder per program that can be woken or opened (Claude Code, Antigravity, Codex, OpenCode, Cursor, Claude Desktop), and a template |

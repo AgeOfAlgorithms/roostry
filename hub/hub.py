@@ -39,6 +39,7 @@ from orch import Orch  # noqa: E402
 from wake import Wake  # noqa: E402
 import exeicon  # noqa: E402
 import adapters  # noqa: E402
+import backup  # noqa: E402
 
 CLAUDE_HOME = os.environ.get('HUB_CLAUDE_HOME') or os.path.join(os.path.expanduser('~'), '.claude')   # (Claude Code's sessions, transcripts, skills)
 
@@ -795,6 +796,7 @@ async def serve():
     Monitor(hub).start()
     log('hub up on port %d (http %d), pid %d%s' % (PORT, HTTP, os.getpid(), ', window' if WINDOW else ''))
     watch = asyncio.create_task(hub.chat.waker.watch_working())    # (kept: a task nobody holds can be collected)
+    keep = asyncio.create_task(backup.Backup(hub, DATA, log).loop())   # (a copy of the data once a day: hub/backup.py)
     if STARTED_AS:
         log("started from an agent's environment: dropped %s" % ', '.join(STARTED_AS))
     try:
@@ -802,6 +804,7 @@ async def serve():
             await hub.pump()
     finally:                                                      # (both ports go together, however the hub ends)
         watch.cancel()
+        keep.cancel()
         await runner.cleanup()
 
 

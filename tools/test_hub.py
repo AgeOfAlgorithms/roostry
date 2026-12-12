@@ -1083,5 +1083,34 @@ http('/api/connect/wake', {'harness': 'antigravity-client', 'on': False}, {'X-Hu
 check('... and switching it off takes it out again',
       json.load(open(os.path.join(TMP, 'config.json'))).get('wake_unattended') == [])
 
+# the daily copy of the data (hub/backup.py): made at the hub's start, whole, and old days are dropped
+sys.path.insert(0, os.path.join(ROOT, 'hub'))
+import backup  # noqa: E402
+import sqlite3  # noqa: E402
+today = os.path.join(TMP, 'backups', 'hub-%s.db' % time.strftime('%Y-%m-%d'))
+check('the hub copies its data when it starts on a day without a copy', os.path.isfile(today), os.listdir(TMP))
+c = sqlite3.connect(today)
+check('... a whole database: it passes its check and holds the rooms',
+      c.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+      and c.execute("SELECT COUNT(*) FROM rooms WHERE name='general'").fetchone()[0] == 1
+      and not os.path.exists(today + '-wal'))
+c.close()
+check('... with the settings beside it', os.path.isfile(os.path.join(TMP, 'backups', 'config-%s.json' % time.strftime('%Y-%m-%d'))))
+
+
+class _Hub:                                     # (the copy is made over the file, not through the hub)
+    db = sqlite3.connect(os.path.join(TMP, 'hub.db'), timeout=10)
+
+
+bk = backup.Backup(_Hub, TMP, lambda *a: None)
+for d in range(1, 10):
+    bk.run('2026-01-%02d' % d)
+left = sorted(f for f in os.listdir(os.path.join(TMP, 'backups')) if f.startswith('hub-'))
+check('seven days of copies are kept, the oldest go', len(left) == 7 and 'hub-2026-01-01.db' not in left
+      and os.path.basename(today) in left, left)
+msgs = sqlite3.connect(os.path.join(TMP, 'backups', 'hub-2026-01-09.db')).execute('SELECT COUNT(*) FROM messages').fetchone()[0]
+check('... and a new copy holds what was written since', msgs > 50 and not bk.due(), msgs)
+_Hub.db.close()
+
 print('\n%s' % ('ALL OK' if not fails else 'FAILED: ' + ', '.join(fails)))
 sys.exit(1 if fails else 0)
