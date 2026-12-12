@@ -10,7 +10,7 @@ kept as an edge table (`edges`) in the hub's SQLite file. From it, with no knowl
 
 - what a session works on: the areas (folders) it writes and reads most
 - who is connected to whom: a file one session writes and another reads connects the two; summed per area
-- overlaps: two sessions writing the same file within a day - both are told, once
+- overlaps: two sessions writing the same file within a day - both are told, once (the notice is in #hub-logs)
 - change notices: `hub.py changed <path, area or name> "<what>"` goes to the sessions that read those files; a
   session that is closed, or not there yet, is shown the notice when it next talks to the hub
 
@@ -322,15 +322,12 @@ class Orch:
             if r and now - r[0] < 86400:
                 continue
             self.db.execute('INSERT OR REPLACE INTO overlaps VALUES (?,?)', (key, now))
-            room = chat.room('overlaps')
-            if not room:
-                chat.new_room('system', 'overlaps', 'Two sessions edited the same file within a day.', [])
-                room = chat.room('overlaps')
+            room = chat.room(chat.LOG_ROOM)            # (the hub's log, with its other notices - the user, 2026-12-12; it was a
+                                                       #  room of its own, #overlaps. The two sessions and Ami are pinged as before)
             known = [a for a in (agent, other) if self.db.execute('SELECT 1 FROM agents WHERE agent=?', (a,)).fetchone()]
             mid = chat.post('system', room['id'], '%s and %s both edited %s within a day. Check you are not undoing '
                             'each other\'s work.' % (self.name(agent), self.name(other), dst[5:]))[0]
             for a in known:
-                chat.join(room['id'], a)
                 chat.ping(a, mid, 'notice')
             boss = self.role()
             if boss and boss not in known:
