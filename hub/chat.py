@@ -394,7 +394,7 @@ class Chat:
     STATUS_KEEP = 12 * 3600                    # (an unanswered request stays on the bar this long at most)
     REPLIED_KEEP = 600                         # (after a reply, 'still at work on it' lasts this long at most)
 
-    def message_status(self, room_id):
+    def message_status(self, room_id, person='user'):
         """what became of the user's requests in a room, per agent they pinged: delivered, seen, working, replied.
         It accumulates (the user, 2026-12-03): every agent that still owes an answer to one of the user's messages
         here keeps its line until it replies (or STATUS_KEEP passes); 'replied' shows only for the latest message.
@@ -406,8 +406,8 @@ class Chat:
         #asks holds answers to cards, which nobody owes a reply to: no status there."""
         if (self.db.execute('SELECT name FROM rooms WHERE id=?', (room_id,)).fetchone() or ('',))[0] == 'asks':
             return []
-        ids = [r[0] for r in self.db.execute("SELECT id FROM messages WHERE room=? AND kind='user' AND ts>? ORDER BY id",
-                                             (room_id, time.time() - self.STATUS_KEEP))]
+        ids = [r[0] for r in self.db.execute("SELECT id FROM messages WHERE room=? AND author=? AND ts>? ORDER BY id",   # (each person: their own requests)
+                                             (room_id, person, time.time() - self.STATUS_KEEP))]
         if not ids:
             return self.passed_status(room_id, set())
         latest_user = ids[-1]
@@ -869,6 +869,7 @@ class Chat:
 
     def rooms_for(self, agent, everything=False):
         out = []
+        mine = agent if self.is_person(agent) else (self.owner(self.boss() if agent == BOSS else agent) or 'user')
         for rid, name, topic, kind in self.db.execute('SELECT id, name, topic, kind FROM rooms ORDER BY id'):
             mem = self.db.execute('SELECT last_read, fav FROM members WHERE room=? AND agent=?', (rid, agent)).fetchone()
             if not mem and not everything:
@@ -876,7 +877,8 @@ class Chat:
             unread = self.db.execute('SELECT COUNT(*) FROM messages WHERE room=? AND id>? AND author!=?',
                                      (rid, mem[0] if mem else 0, agent)).fetchone()[0]
             last = self.db.execute('SELECT MAX(ts) FROM messages WHERE room=?', (rid,)).fetchone()[0]
-            members = [self.handle(a) for (a,) in self.db.execute('SELECT agent FROM members WHERE room=?', (rid,))]
+            members = ['user' if a == mine else self.pname(a) if self.is_person(a) else self.handle(a)   # ('user': the reader, or the reader's owner)
+                       for (a,) in self.db.execute('SELECT agent FROM members WHERE room=?', (rid,))]
             out.append({'id': rid, 'name': name, 'topic': topic, 'kind': kind, 'unread': unread, 'member': bool(mem),
                         'fav': bool(mem and mem[1]),
                         'members': members, 'last': last})
@@ -1266,14 +1268,14 @@ class Chat:
             q, me = req.query, who(req)
             rooms = self.rooms_for(me, me == 'user')
             for r in rooms:                                    # (an agent at work on the request it got last, here)
-                r['working'] = any(x['state'] == 'working' and not x.get('also') for x in self.message_status(r['id']))
+                r['working'] = any(x['state'] == 'working' and not x.get('also') for x in self.message_status(r['id'], me))
             out = {'rooms': rooms, 'agents': self.agents(), 'messages': [],
                    'boss': {'name': self.boss_name(), 'held': self.boss() != BOSS},
                    'asks': self.asks_view() if me == 'user' else [],
                    'me': {'id': me, 'name': self.pname(me), 'admin': bool((req.get('person') or {}).get('admin', True))}}
             if q.get('room') and self.is_in(me, int(q['room'])):
                 rid = int(q['room'])
-                out['status'] = self.message_status(rid)
+                out['status'] = self.message_status(rid, me)
                 after = int(q.get('after') or 0)
                 out['messages'] = self.read(me, rid, 200, after if after else None, mark=q.get('seen') == '1')
             return web.json_response(out, headers={'Cache-Control': 'no-store'})
