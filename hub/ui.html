@@ -93,6 +93,21 @@
   .setcard h3 { margin: 0 0 4px; font-size: calc(15px * var(--fs, 1)); }
   .setcard p { margin: 0 0 12px; color: var(--dim); font-size: calc(13px * var(--fs, 1)); }
   .setcard input[type=range] { width: 260px; vertical-align: middle; }
+  /* the account's parts inside the app: its dialog, registering an agent, the admin's cards in Settings */
+  .acct label { display: block; font-size: calc(12px * var(--fs, 1)); color: var(--dim); margin: 10px 0 4px; }
+  .acct input[type=text], .acct input[type=password], .acct select { width: 100%; max-width: 440px; display: block; background: var(--bg); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font: inherit; font-size: calc(13px * var(--fs, 1)); }
+  .acct input:focus-visible, .acct select:focus-visible { outline: none; border-color: var(--acc); }
+  .acct .note { color: var(--dim); font-size: calc(12px * var(--fs, 1)); }
+  .acct .err { color: var(--bad); min-height: 1.3em; margin-top: 6px; font-size: calc(12.5px * var(--fs, 1)); }
+  .acct .okline { color: var(--ok); }
+  .acct .arow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  .acct table { width: 100%; border-collapse: collapse; }
+  .acct td { padding: 7px 10px 7px 0; border-top: 1px solid var(--line); vertical-align: middle; }
+  .acct td.r { text-align: right; white-space: nowrap; padding-right: 0; }
+  .acct code { font: calc(12px * var(--fs, 1)) Consolas, monospace; }
+  .acct code.secret { display: block; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+    margin: 8px 0; word-break: break-all; user-select: all; max-width: 640px; }
   .sample { margin-top: 12px; padding: 10px 12px; background: var(--bg); border-radius: 8px; }
   * { box-sizing: border-box; }
   /* a value picked from the browser's list of earlier entries keeps the theme's colours (not the browser's white) */
@@ -501,7 +516,7 @@
 </style>
 </head>
 <body>
-<div class="nav"><span class="brand" title="Roostry"><svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#164235"/><g transform="translate(8 21) scale(0.9)"><defs><clipPath id="brand-cb"><path d="M 106 43 C 102 34 89 33 84 42 C 74 49 57 59 41 69 C 30 76 19 79 6 78 C 13 84 15 89 10 98 C 27 97 40 93 51 88 C 70 86 88 77 96 60 C 98 54 101 50 106 48 Z"/></clipPath><clipPath id="brand-cn"><path d="M 76 67 C 64 50 45 27 19 12 C 19 24 23 32 29 38 C 23 39 25 49 33 53 C 29 58 35 65 46 69 C 56 72 68 71 76 67 Z"/></clipPath><clipPath id="brand-cf"><path d="M 66 60 C 58 40 62 20 80 6 C 79 15 85 21 84 29 C 90 27 93 33 91 39 C 96 39 96 47 90 53 C 84 58 74 61 66 60 Z"/></clipPath><linearGradient id="brand-neck" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8E5FD8"/><stop offset="1" stop-color="#35B5A6"/></linearGradient></defs><path d="M 66 60 C 58 40 62 20 80 6 C 79 15 85 21 84 29 C 90 27 93 33 91 39 C 96 39 96 47 90 53 C 84 58 74 61 66 60 Z" fill="#D2D6EA"/><path d="M 70 50 C 78 48 86 44 92 38" fill="none" stroke="#7378A8" stroke-width="4" clip-path="url(#brand-cf)"/><path d="M 66 60 C 58 40 62 20 80 6 C 79 15 85 21 84 29 C 90 27 93 33 91 39 C 96 39 96 47 90 53 C 84 58 74 61 66 60 Z" fill="none" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 106 43 C 102 34 89 33 84 42 C 74 49 57 59 41 69 C 30 76 19 79 6 78 C 13 84 15 89 10 98 C 27 97 40 93 51 88 C 70 86 88 77 96 60 C 98 54 101 50 106 48 Z" fill="#A5AAD0"/><g clip-path="url(#brand-cb)"><path d="M 78 40 C 90 28 108 30 112 44 L 112 52 C 100 50 92 52 84 58 Z" fill="#8A90BF"/><path d="M 80 50 C 85 47 91 49 93 54 C 94 59 91 65 85 67 C 79 67 76 59 80 50 Z" fill="url(#brand-neck)"/><path d="M 0 74 L 24 74 C 22 84 24 92 20 102 L 0 102 Z" fill="#7378A8"/></g><path d="M 106 43 C 102 34 89 33 84 42 C 74 49 57 59 41 69 C 30 76 19 79 6 78 C 13 84 15 89 10 98 C 27 97 40 93 51 88 C 70 86 88 77 96 60 C 98 54 101 50 106 48 Z" fill="none" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 87.5 37 L 85 32.5 L 90.5 35.5 L 90.5 31 L 94 35" fill="#8A90BF" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 76 67 C 64 50 45 27 19 12 C 19 24 23 32 29 38 C 23 39 25 49 33 53 C 29 58 35 65 46 69 C 56 72 68 71 76 67 Z" fill="#EEF0F8"/><g clip-path="url(#brand-cn)" fill="none" stroke="#7378A8" stroke-width="4.5"><path d="M 30 47 C 42 58 58 62 74 58"/><path d="M 34 60 C 46 68 60 70 76 66"/></g><path d="M 76 67 C 64 50 45 27 19 12 C 19 24 23 32 29 38 C 23 39 25 49 33 53 C 29 58 35 65 46 69 C 56 72 68 71 76 67 Z" fill="none" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 105 42.5 L 116.5 45.5 C 118 47.5 116 50 113 49.5 L 105 48.5 Z" fill="#B3B7C0" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 112 46 L 116.5 45.6 C 117.6 47.4 116 49.6 113 49.4 Z" fill="#858994"/><ellipse cx="106.5" cy="43.6" rx="2.6" ry="1.7" fill="#E6E8F0"/><circle cx="96.5" cy="42.5" r="4.2" fill="#F28C28" stroke="#F5F2EB" stroke-width="0.9"/><circle cx="96.9" cy="42.5" r="2.4" fill="#15172E"/><circle cx="97.8" cy="41.5" r="0.8" fill="#FFFFFF"/></g></svg></span><button id="nav-chat">Chat<span class="badge" id="nav-badge" hidden></span></button><button id="nav-schedules">Schedules</button><button id="nav-queue">Queue</button><button id="nav-overview">Overview</button><button id="nav-usage">Usage</button><button id="nav-library">Library</button><button id="nav-folders">Connect</button><button id="nav-settings">Settings</button><span style="flex:1"></span><button id="nav-me" hidden onclick="location.href='/account'" style="display:inline-flex;align-items:center;gap:8px"></button></div>
+<div class="nav"><span class="brand" title="Roostry"><svg viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#164235"/><g transform="translate(8 21) scale(0.9)"><defs><clipPath id="brand-cb"><path d="M 106 43 C 102 34 89 33 84 42 C 74 49 57 59 41 69 C 30 76 19 79 6 78 C 13 84 15 89 10 98 C 27 97 40 93 51 88 C 70 86 88 77 96 60 C 98 54 101 50 106 48 Z"/></clipPath><clipPath id="brand-cn"><path d="M 76 67 C 64 50 45 27 19 12 C 19 24 23 32 29 38 C 23 39 25 49 33 53 C 29 58 35 65 46 69 C 56 72 68 71 76 67 Z"/></clipPath><clipPath id="brand-cf"><path d="M 66 60 C 58 40 62 20 80 6 C 79 15 85 21 84 29 C 90 27 93 33 91 39 C 96 39 96 47 90 53 C 84 58 74 61 66 60 Z"/></clipPath><linearGradient id="brand-neck" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8E5FD8"/><stop offset="1" stop-color="#35B5A6"/></linearGradient></defs><path d="M 66 60 C 58 40 62 20 80 6 C 79 15 85 21 84 29 C 90 27 93 33 91 39 C 96 39 96 47 90 53 C 84 58 74 61 66 60 Z" fill="#D2D6EA"/><path d="M 70 50 C 78 48 86 44 92 38" fill="none" stroke="#7378A8" stroke-width="4" clip-path="url(#brand-cf)"/><path d="M 66 60 C 58 40 62 20 80 6 C 79 15 85 21 84 29 C 90 27 93 33 91 39 C 96 39 96 47 90 53 C 84 58 74 61 66 60 Z" fill="none" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 106 43 C 102 34 89 33 84 42 C 74 49 57 59 41 69 C 30 76 19 79 6 78 C 13 84 15 89 10 98 C 27 97 40 93 51 88 C 70 86 88 77 96 60 C 98 54 101 50 106 48 Z" fill="#A5AAD0"/><g clip-path="url(#brand-cb)"><path d="M 78 40 C 90 28 108 30 112 44 L 112 52 C 100 50 92 52 84 58 Z" fill="#8A90BF"/><path d="M 80 50 C 85 47 91 49 93 54 C 94 59 91 65 85 67 C 79 67 76 59 80 50 Z" fill="url(#brand-neck)"/><path d="M 0 74 L 24 74 C 22 84 24 92 20 102 L 0 102 Z" fill="#7378A8"/></g><path d="M 106 43 C 102 34 89 33 84 42 C 74 49 57 59 41 69 C 30 76 19 79 6 78 C 13 84 15 89 10 98 C 27 97 40 93 51 88 C 70 86 88 77 96 60 C 98 54 101 50 106 48 Z" fill="none" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 87.5 37 L 85 32.5 L 90.5 35.5 L 90.5 31 L 94 35" fill="#8A90BF" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 76 67 C 64 50 45 27 19 12 C 19 24 23 32 29 38 C 23 39 25 49 33 53 C 29 58 35 65 46 69 C 56 72 68 71 76 67 Z" fill="#EEF0F8"/><g clip-path="url(#brand-cn)" fill="none" stroke="#7378A8" stroke-width="4.5"><path d="M 30 47 C 42 58 58 62 74 58"/><path d="M 34 60 C 46 68 60 70 76 66"/></g><path d="M 76 67 C 64 50 45 27 19 12 C 19 24 23 32 29 38 C 23 39 25 49 33 53 C 29 58 35 65 46 69 C 56 72 68 71 76 67 Z" fill="none" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 105 42.5 L 116.5 45.5 C 118 47.5 116 50 113 49.5 L 105 48.5 Z" fill="#B3B7C0" stroke="#F5F2EB" stroke-width="1.3" stroke-linejoin="round"/><path d="M 112 46 L 116.5 45.6 C 117.6 47.4 116 49.6 113 49.4 Z" fill="#858994"/><ellipse cx="106.5" cy="43.6" rx="2.6" ry="1.7" fill="#E6E8F0"/><circle cx="96.5" cy="42.5" r="4.2" fill="#F28C28" stroke="#F5F2EB" stroke-width="0.9"/><circle cx="96.9" cy="42.5" r="2.4" fill="#15172E"/><circle cx="97.8" cy="41.5" r="0.8" fill="#FFFFFF"/></g></svg></span><button id="nav-chat">Chat<span class="badge" id="nav-badge" hidden></span></button><button id="nav-schedules">Schedules</button><button id="nav-queue">Queue</button><button id="nav-overview">Overview</button><button id="nav-usage">Usage</button><button id="nav-library">Library</button><button id="nav-folders">Connect</button><button id="nav-settings">Settings</button><span style="flex:1"></span><button id="nav-me" hidden onclick="openAcct()" style="display:inline-flex;align-items:center;gap:8px"></button></div>
 <div id="view-queue">
 <div class="banner"><div class="dot" id="dot"></div><div><div class="head" id="head">Connecting…</div>
   <div class="sub" id="sub"></div></div></div>
@@ -591,6 +606,43 @@
     <span class="num" id="set-fs-val" style="margin:0 10px"></span><button class="x" id="set-fs-reset">Reset</button>
     <div class="sample"><b>hub-builder</b> <span class="dim">01:24</span><br>This is how a chat message reads at this size. <span class="at">@alcatraz</span> and <code style="background:var(--panel2);border-radius:4px;padding:1px 5px">daynight.date</code> included.</div></div>
   <div class="hint" id="set-note">Saved by the hub, so they hold after a restart and in a browser.</div>
+  <div class="acct">
+  <div class="setcard" id="ac-admin" hidden>
+    <h3>People</h3><p>Who has an account on this Roostry, and what they may do.</p>
+    <table id="ac-people"></table>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--fg);font-size:calc(13px * var(--fs, 1));margin-top:16px"><input type="checkbox" id="ac-inv-only"> People need an invitation code to join</label>
+    <div class="note" id="ac-join-note"></div>
+    <div class="row" id="ac-inv-row2"><button id="ac-inv-new">Make an invitation code</button><span class="note" id="ac-inv-open"></span></div>
+    <div id="ac-inv-shown" hidden><code class="secret" id="ac-inv-val"></code><div class="note">Give it to one person. It works once, for a week.</div></div>
+  </div>
+  <div class="setcard" id="ac-amicard" hidden>
+    <h3>Ami on the server</h3>
+    <p>Ami, the organiser, is normally one of your own sessions (/orchestrate). With this on, Roostry plays Ami itself whenever no session does, through a model API that you choose. It can read rooms, write in them and open rooms; it cannot see files or run anything. The text of the rooms it reads goes to that API, and each use is billed to the key's account.</p>
+    <label for="ac-ami-kind">API</label>
+    <select id="ac-ami-kind" style="width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:9px 11px;font:inherit"><option value="claude">Claude API (Anthropic)</option><option value="openai">Any other: OpenAI-style chat completions (hosted or local)</option></select>
+    <label for="ac-ami-url">Address</label><input type="text" id="ac-ami-url" spellcheck="false" placeholder="">
+    <div class="note" id="ac-ami-url-note" style="margin-top:6px"></div>
+    <label for="ac-ami-key">API key <span id="ac-ami-has" class="tag"></span></label>
+    <input id="ac-ami-key" type="password" autocomplete="off">
+    <div class="note" style="margin-top:6px">Kept on this PC, never shown again and never logged. Leave empty to keep the one that is stored.</div>
+    <label for="ac-ami-model">Model</label><input type="text" id="ac-ami-model" spellcheck="false">
+    <label style="display:flex;gap:8px;align-items:center;color:var(--fg);font-size:calc(13px * var(--fs, 1));margin-top:14px"><input type="checkbox" id="ac-ami-on"> Let Roostry play Ami when no session does</label>
+    <div class="note" id="ac-ami-note"></div>
+    <div class="err" id="ac-amierr" role="alert"></div>
+    <div class="row" style="margin-top:6px"><button id="ac-ami-save">Save</button><button id="ac-ami-forget" hidden>Forget the key</button></div>
+  </div>
+  <div class="setcard" id="ac-netcard" hidden>
+    <h3>Other devices</h3>
+    <p>Roostry answers only this PC until you switch this on. Then people on your network open the address below in their browser. It goes over HTTPS only; Windows may ask once whether to allow it through the firewall.</p>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--fg);font-size:calc(13px * var(--fs, 1));margin:0"><input type="checkbox" id="ac-net-on"> Let other devices on the network reach this Roostry</label>
+    <div class="err" id="ac-neterr" role="alert"></div>
+    <div id="ac-net-info" hidden>
+      <div class="note">Address for other devices:</div><div id="ac-net-urls"></div>
+      <div class="note" style="margin-top:10px">Roostry made its own certificate, so a browser warns the first time. It is the right one if the browser shows this SHA-256 fingerprint:</div>
+      <code class="secret" id="ac-net-fp" style="font-size:11px"></code>
+    </div>
+  </div>
+  </div>
 </div>
 <div id="view-folders" hidden>
   <div class="empty" style="margin-bottom:12px"><b>Any agent can join</b> - Claude, GPT, Gemini, DeepSeek, anything. There are three ways in, by what the agent's program can do.
@@ -648,6 +700,37 @@
   <div class="job path" id="fdd-path" style="margin-top:8px;overflow-wrap:anywhere"></div>
   <div id="fdd-list" class="fddlist"></div>
   <div class="row"><button id="fdd-no">Cancel</button><button class="go" id="fdd-ok">Add this folder</button></div>
+</dialog>
+<dialog id="acctdlg" class="acct" style="width:min(460px,94vw)">
+  <div style="display:flex;gap:14px;align-items:center"><img id="ac-face" alt="" style="width:64px;height:64px;border-radius:50%;object-fit:cover;border:1px solid var(--line)">
+    <div style="flex:1;min-width:0"><div style="font-weight:650;font-size:calc(15px * var(--fs, 1))" id="ac-hello"></div><div class="note" id="ac-role"></div></div></div>
+  <div class="arow"><button id="ac-pic-pick">Choose a picture</button><button id="ac-pic-none" hidden>Remove it</button>
+    <input type="file" id="ac-pic-file" accept="image/png,image/jpeg,image/webp" hidden></div>
+  <div class="note" style="margin-top:6px">Shown beside your messages. Roostry keeps a small copy (256 pixels), not the file you choose.</div>
+  <div class="err" id="ac-picerr" role="alert"></div>
+  <form id="ac-pwform" style="border-top:1px solid var(--line);margin-top:6px">
+    <div style="font-weight:650;margin-top:12px">Change password</div>
+    <label for="ac-old">Current password</label><input id="ac-old" type="password" autocomplete="current-password" required>
+    <label for="ac-new1">New password</label><input id="ac-new1" type="password" autocomplete="new-password" required>
+    <label for="ac-new2">New password again</label><input id="ac-new2" type="password" autocomplete="new-password" required>
+    <div class="err" id="ac-pwerr" role="alert"></div>
+    <div class="arow"><button>Change it</button><span class="note">You are signed out everywhere and sign in again.</span></div>
+  </form>
+  <div class="row"><button type="button" id="ac-out">Sign out</button><button type="button" class="go" onclick="document.getElementById('acctdlg').close()">Done</button></div>
+</dialog>
+<dialog id="claimdlg" class="acct" style="width:min(560px,94vw)">
+  <div style="font-weight:650;font-size:calc(15px * var(--fs, 1))">Register an agent</div>
+  <div class="note" style="margin-top:8px">The agent shows a 6-digit code (it gets one with <code>python tools/hub.py claim</code>). Type it here, check that what Roostry shows is the agent you expect, and confirm. Once per agent: from then on it is yours, on whatever PC it runs. Never type a code someone else sent you: that would make their agent yours and let it into your rooms.</div>
+  <div class="arow"><input type="text" id="ac-ccode" placeholder="6-digit code" inputmode="numeric" autocomplete="off" maxlength="9" style="width:150px;letter-spacing:2px">
+    <button class="go" id="ac-clook">Look</button></div>
+  <div id="ac-cfound" hidden style="margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px">
+    <div id="ac-cwhat"></div>
+    <div class="arow"><button class="go" id="ac-cyes">This is my agent</button><button id="ac-cno">Cancel</button></div></div>
+  <div class="err" id="ac-cerr" role="alert"></div>
+  <div style="font-weight:650;margin-top:6px">Registered with a code</div>
+  <table id="ac-claims" style="margin-top:6px"></table>
+  <div class="note" style="margin-top:10px">An agent on the PC Roostry runs on, in a folder from the Connect tab, joins by itself as the admin's and needs no code. On another PC: an admin switches "Other devices" on; on that PC, with Python and a copy of Roostry's folder, run <code>python tools/hub.py link https://ADDRESS:PORT</code> once, then each agent registers with <code>python tools/hub.py claim</code>. Agents there get pings while their session is open; Roostry cannot start a closed session on another PC.</div>
+  <div class="row"><button onclick="document.getElementById('claimdlg').close()">Close</button></div>
 </dialog>
 <dialog id="askdlg" style="width:min(420px,92vw)">
   <div style="font-weight:650;font-size:calc(15px * var(--fs, 1))" id="ask-title"></div>
@@ -796,7 +879,7 @@ async function runUsage(harness) {                       // (the button: that ha
 function drawApi(a) {                                    // (what Ami on the server spent at its API, per person it worked for)
   const n = x => Number(x).toLocaleString(), cells = d => [h('td', {class: 'num'}, n(d[0])), h('td', {class: 'num'}, n(d[2])), h('td', {class: 'num'}, n(d[3]))];
   put('api-usage', a, () => !a ? [] : !a.rows.length ? [h('div', {class: 'hint', style: 'padding:10px 12px'},
-      a.on ? 'Nothing used in the last 30 days.' : 'Ami on the server is switched off (it is set up on the account page). Nothing used in the last 30 days.')] :
+      a.on ? 'Nothing used in the last 30 days.' : 'Ami on the server is switched off (it is set up in Settings). Nothing used in the last 30 days.')] :
     [h('table', {}, h('thead', {}, h('tr', {}, ['For', 'Model', 'Turns, 24 h', 'Tokens in', 'Tokens out', 'Turns, 30 days', 'Tokens in', 'Tokens out'].map(x => h('th', {}, x)))),
       h('tbody', {}, a.rows.map(r => h('tr', {}, h('td', {}, r.person), h('td', {class: 'job'}, r.model), ...cells(r.day), ...cells(r.month))))),
      h('div', {class: 'hint', style: 'padding:8px 12px'}, 'Counted by the API itself, per turn, under the person whose message started it. A server that reports no counts shows 0 tokens.')]);
@@ -932,7 +1015,7 @@ let view = VIEWS.includes(hashView) ? hashView : (localStorage.getItem('view') |
 if (location.hash.startsWith('#chat:')) chat.room = +location.hash.slice(6);
 function showMe() {                    // (who is signed in: their picture and name top right; what only an admin can open is hidden)
   const me = chat.me, b = $('nav-me');
-  b.hidden = false; b.title = 'Signed in as ' + me.name + ': your account, picture and PCs';
+  b.hidden = false; b.title = 'Signed in as ' + me.name + ': your picture, password, sign out';
   b.replaceChildren(pic(me.id, 'av sm'), me.name);
   for (const v of ['schedules', 'queue', 'overview', 'usage', 'folders', 'settings']) $('nav-' + v).hidden = !me.admin;
   if (!me.admin && view !== 'chat' && view !== 'library') setView('chat');       // (the library is everyone's: their rooms' files)
@@ -947,6 +1030,7 @@ function setView(v) {
   $('view-usage').hidden = v !== 'usage'; $('nav-usage').className = v === 'usage' ? 'on' : '';
   if (v === 'usage') loadUsage();
   $('view-settings').hidden = v !== 'settings'; $('nav-settings').className = v === 'settings' ? 'on' : '';
+  if (v === 'settings') acLoad();
   if (v === 'overview') loadOverview();
   if (G.fg) { if (v === 'overview') { G.fg.resumeAnimation(); graphSize(); } else G.fg.pauseAnimation(); }
   $('view-library').hidden = v !== 'library'; $('nav-library').className = v === 'library' ? 'on' : '';
@@ -1321,7 +1405,118 @@ $('nav-settings').onclick = () => setView('settings');
 
 // folders whose sessions join the hub
 const post = (url, body) => fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Hub': '1'},
-                                        body: JSON.stringify(body)}).then(r => r.json());
+                                        body: JSON.stringify(body || {})}).then(r => r.json());
+// ---- the account, inside the app: its dialog (your name, top right), registering an agent by its code (beside the agents),
+//      and the admin's cards in Settings (people, Ami on the server, other devices)
+const acEl = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids.filter(k => k !== null && k !== undefined)); return e; };
+const acDay = t => new Date(t * 1000).toLocaleDateString();
+let acSt = null;
+async function acLoad() {
+  acSt = await fetch('/api/auth/state', {cache: 'no-store'}).then(r => r.json()).catch(() => null);
+  if (acSt && acSt.me) acShow();
+}
+function acPicNew() { if (chat.me) { picVer[chat.me.id] = Date.now(); showMe(); } }      // (the new picture shows at once, top right)
+function openAcct() { $('ac-picerr').textContent = $('ac-pwerr').textContent = ''; acLoad().then(() => $('acctdlg').showModal()); }
+function openClaim() { $('ac-cerr').textContent = ''; $('ac-cfound').hidden = true; $('ac-ccode').value = '';
+  acLoad().then(() => { $('claimdlg').showModal(); $('ac-ccode').focus(); }); }
+function acShow() {
+  const me = acSt.me;
+  $('ac-hello').textContent = 'Signed in as ' + me.name;
+  $('ac-role').textContent = me.admin ? 'You are an admin of this Roostry: you invite people and can close accounts.' : 'Your account on this Roostry.';
+  $('ac-claims').replaceChildren(...(acSt.claims.length ? acSt.claims : [null]).map(c => c
+    ? acEl('tr', {}, acEl('td', {}, c.handle || c.label || c.agent.slice(0, 8)),
+        acEl('td', {className: 'note'}, [c.harness, c.machine, c.addr].filter(Boolean).join(' · ')),
+        acEl('td', {className: 'note'}, 'registered ' + acDay(c.claimed) + (c.last ? ', last used ' + acDay(c.last) : '')),
+        acEl('td', {className: 'r'}, acEl('button', {type: 'button', textContent: 'Remove', onclick: async () => {
+          if (await ask('Remove this registration?', 'The agent can no longer read or write here as yours until it registers again.', 'Remove')) { await post('/api/auth/claim/revoke', {id: c.id}); acLoad(); } }})))
+    : acEl('tr', {}, acEl('td', {className: 'note'}, 'No agent has registered with a code yet.'))));
+  $('ac-face').src = '/api/avatar?a=' + encodeURIComponent(acSt.id) + '&t=' + Date.now(); $('ac-pic-none').hidden = !acSt.pic;
+  $('ac-admin').hidden = !me.admin;
+  if (me.admin) {
+    $('ac-people').replaceChildren(...acSt.people.map(p => {
+      const tags = [p.admin && 'admin', p.off && 'closed'].filter(Boolean).map(t => acEl('span', {className: 'tag'}, t));
+      const act = p.name === me.name ? [] : [acEl('button', {type: 'button', textContent: p.off ? 'Reopen' : 'Close account', onclick: async () => {
+        if (!p.off && !await ask('Close the account of ' + p.name + '?', 'They are signed out and cannot sign in until you reopen it.', 'Close account')) return;
+        await post('/api/auth/person', {id: p.id, off: !p.off}); acLoad(); }})];
+      const run = p.admin ? acEl('span', {className: 'note', textContent: 'may run jobs on this PC (admin)'}) :
+        acEl('label', {className: 'note', title: 'The server queue: this person\'s agents on other PCs may send commands that run on this PC, under your Windows account. That is the power to do anything you can do here. Allow it only for people you trust with this PC.'},
+          acEl('input', {type: 'checkbox', checked: p.may_run, style: 'width:auto;margin-right:6px', onchange: async e => {
+            const box = e.target; if (box.checked && !await ask('Let ' + p.name + '\'s agents run commands on this PC?', 'A command runs under your Windows account and can do anything you can do here: read and change files, install programs. Allow it only for someone you trust with this PC.', 'Allow')) { box.checked = false; return; }
+            await post('/api/auth/person', {id: p.id, may_run: box.checked}); acLoad(); }}), 'may run jobs on this PC');
+      return acEl('tr', {}, acEl('td', {}, p.name, ...tags), acEl('td', {className: 'note'}, 'since ' + acDay(p.created)), acEl('td', {}, run), acEl('td', {className: 'r'}, ...act));
+    }));
+    const ami = acSt.ami; $('ac-amicard').hidden = !ami;
+    if (ami) { $('ac-ami-has').textContent = ami.has_key ? 'a key is stored' : 'none stored'; $('ac-ami-forget').hidden = !ami.has_key;
+      if (!amiTouched) { $('ac-ami-model').value = ami.model; $('ac-ami-url').value = ami.url; $('ac-ami-kind').value = ami.kind; } amiKind(); $('ac-ami-on').checked = ami.on; $('ac-amierr').textContent = ami.error || '';
+      $('ac-ami-note').textContent = ami.on && ami.needs ? ami.needs : ami.held ? 'One of your sessions is playing Ami right now, so Roostry is not.'
+        : ami.on ? 'Roostry is playing Ami. ' + ami.turns_hour + ' of at most ' + ami.per_hour + ' turns used this hour.' : ''; }
+    const net = acSt.network; $('ac-netcard').hidden = !net;
+    if (net) { $('ac-net-on').checked = net.on; $('ac-net-info').hidden = !net.on; $('ac-neterr').textContent = net.error || '';
+      $('ac-net-urls').replaceChildren(...net.urls.map(u => acEl('code', {className: 'secret'}, u))); $('ac-net-fp').textContent = net.fingerprint; }
+    $('ac-inv-only').checked = acSt.invite_only; $('ac-inv-row2').hidden = !acSt.invite_only; if (!acSt.invite_only) $('ac-inv-shown').hidden = true;
+    $('ac-join-note').textContent = acSt.invite_only ? 'Only people you give a code can make an account.' : 'Anyone who can reach this Roostry can make an account. They start in #general and see nothing of your PC.';
+    $('ac-inv-open').textContent = acSt.invites ? acSt.invites + ' unused code' + (acSt.invites > 1 ? 's' : '') + ' out' : '';
+  }
+}
+$('ac-pic-pick').onclick = () => $('ac-pic-file').click();
+$('ac-pic-file').onchange = async () => {
+  const f = $('ac-pic-file').files[0]; $('ac-pic-file').value = ''; $('ac-picerr').textContent = '';
+  if (!f) return;
+  try {                                                      // (cut to a square, 256 px, as PNG: small, and without the
+    const bmp = await createImageBitmap(f), c = document.createElement('canvas'), n = Math.min(bmp.width, bmp.height);   //  camera's hidden data)
+    c.width = c.height = 256;
+    c.getContext('2d').drawImage(bmp, (bmp.width - n) / 2, (bmp.height - n) / 2, n, n, 0, 0, 256, 256);
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/png'));
+    const r = await fetch('/api/auth/picture', {method: 'POST', headers: {'X-Hub': '1', 'Content-Type': 'image/png'}, body: blob}).then(x => x.json());
+    if (!r.ok) $('ac-picerr').textContent = r.error || 'That did not work.';
+    else acPicNew();
+  } catch (e) { $('ac-picerr').textContent = 'That file could not be read as a picture.'; }
+  acLoad();
+};
+$('ac-pic-none').onclick = async () => { await post('/api/auth/picture/remove'); acPicNew(); acLoad(); };
+$('ac-out').onclick = async () => { await post('/api/auth/logout'); location.href = '/login'; };
+const claimLine = (k, v) => v ? acEl('div', {}, acEl('span', {className: 'note', textContent: k + ': '}), v) : '';
+$('ac-clook').onclick = async () => {
+  $('ac-cerr').className = 'err'; $('ac-cerr').textContent = ''; $('ac-cfound').hidden = true;
+  const r = await post('/api/auth/claim/look', {code: $('ac-ccode').value});
+  if (!r.ok) { $('ac-cerr').textContent = r.error || 'Not found.'; return; }
+  const a = r.agent;
+  $('ac-cwhat').replaceChildren(acEl('div', {style: 'font-weight:650;margin-bottom:6px', textContent: 'This agent asked for that code ' + Math.max(1, Math.round(a.ago / 60)) + ' min ago:'}),
+    claimLine('Name', a.name), claimLine('Program', a.harness), claimLine('Folder', a.folder), claimLine('Machine', a.machine), claimLine('From', a.addr),
+    a.taken ? acEl('div', {className: 'err', textContent: 'It already belongs to ' + a.taken + '.'}) : '');
+  $('ac-cyes').hidden = !!a.taken; $('ac-cfound').hidden = false;
+};
+$('ac-ccode').onkeydown = e => { if (e.key === 'Enter') $('ac-clook').click(); };
+$('ac-cno').onclick = () => { $('ac-cfound').hidden = true; $('ac-ccode').value = ''; };
+$('ac-cyes').onclick = async () => {
+  const r = await post('/api/auth/claim', {code: $('ac-ccode').value});
+  if (!r.ok) { $('ac-cerr').textContent = r.error || 'Could not register it.'; return; }
+  $('ac-cfound').hidden = true; $('ac-ccode').value = ''; $('ac-cerr').className = 'err okline'; $('ac-cerr').textContent = 'Registered. It is yours now.';
+  acLoad(); pollChat();
+};
+let amiTouched = false;
+for (const i of ['ac-ami-model', 'ac-ami-url', 'ac-ami-kind']) $(i).addEventListener('input', () => { amiTouched = true; amiKind(); });
+function amiKind() { const o = $('ac-ami-kind').value === 'openai';
+  $('ac-ami-url').placeholder = o ? 'https://your-server/v1   (or http://localhost:11434/v1)' : 'leave empty for api.anthropic.com';
+  $('ac-ami-url-note').textContent = o ? 'The base address; Roostry adds /chat/completions. The model must support tool calls. A key is only needed if the server asks for one.' : 'Only fill this in to reach Claude through a gateway of your own.';
+  $('ac-ami-model').placeholder = o ? 'the model name your server uses' : 'claude-opus-5-5'; }
+$('ac-ami-save').onclick = async () => { const b = {on: $('ac-ami-on').checked, model: $('ac-ami-model').value.trim(), kind: $('ac-ami-kind').value, url: $('ac-ami-url').value.trim()};
+  if ($('ac-ami-key').value.trim()) b.key = $('ac-ami-key').value.trim();
+  const r = await post('/api/auth/ami', b); $('ac-ami-key').value = ''; amiTouched = false; await acLoad(); if (r.error) $('ac-amierr').textContent = r.error; };
+$('ac-ami-forget').onclick = async () => { if (await ask('Forget the stored API key?', 'Roostry stops playing Ami.', 'Forget')) { await post('/api/auth/ami', {key: '', on: false}); acLoad(); } };
+$('ac-net-on').onchange = async () => { $('ac-net-on').disabled = true; await post('/api/auth/network', {on: $('ac-net-on').checked}); $('ac-net-on').disabled = false; acLoad(); };
+$('ac-inv-only').onchange = async () => { await post('/api/auth/join', {invite_only: $('ac-inv-only').checked}); acLoad(); };
+$('ac-inv-new').onclick = async () => {
+  const r = await post('/api/auth/invite');
+  if (r.ok) { $('ac-inv-val').textContent = r.code; $('ac-inv-shown').hidden = false; acLoad(); }
+};
+$('ac-pwform').onsubmit = async e => {
+  e.preventDefault();
+  if ($('ac-new1').value !== $('ac-new2').value) { $('ac-pwerr').textContent = 'The two new passwords are not the same.'; return; }
+  const r = await post('/api/auth/password', {old: $('ac-old').value, new: $('ac-new1').value});
+  if (r.ok) location.href = '/login'; else $('ac-pwerr').textContent = r.error || 'That did not work.';
+};
+
 async function loadFolders() {
   const r = await (await fetch('/api/folders', {cache: 'no-store'})).json();
   $('fd-list').replaceChildren(h('table', {}, h('thead', {}, h('tr', {}, ['Folder', 'Path', 'Hooks', ''].map(x => h('th', {}, x)))),
@@ -1697,7 +1892,7 @@ function sidebar() {
           chat.me && a.owner && a.owner !== chat.me.id ? h('span', {class: 'ab off'}, (a.owner_name || 'another person') + '\u2019s') : null,
           a.remote ? h('span', {class: 'ab off', title: 'Its program runs on another PC. It gets pings while its session is open; Roostry cannot start it from here.'}, 'on another PC') : null), h('span', {class: 'pen'}, '\u270e')))
         .concat(agents.length > 1 ? [] : [h('div', {class: 'hint', style: 'padding:2px 8px'}, 'No agent has used the chat yet.')])
-        .concat([h('a', {class: 'hint', href: '/account#agents', style: 'display:block;padding:4px 8px', title: 'An agent shows you a 6-digit code (python tools/hub.py claim); type it on your account page and the agent is yours'}, '+ Register an agent with its code')]))].flat(3);
+        .concat([h('a', {class: 'hint', href: '#', style: 'display:block;padding:4px 8px', title: 'An agent shows you a 6-digit code (python tools/hub.py claim); type it here and the agent is yours', onclick: e => { e.preventDefault(); openClaim(); }}, '+ Register an agent with its code')]))].flat(3);
   });
   const total = rooms.reduce((a, r) => a + r.unread, 0);
   $('nav-badge').hidden = !total; $('nav-badge').textContent = total;
@@ -1803,7 +1998,7 @@ async function pollChat() {
     const stClose = x => h('button', {class: 'stx', title: 'Stop showing this', onclick: () => {
       localStorage.setItem('stdis', JSON.stringify(stDis.concat([x.name + ':' + x.msg]).slice(-300))); pollChat(); }}, '×');
     put('typing', st, () => st.map(x => x.ami ? h('span', {class: 'stl'}, h('b', {}, x.name), ' ',
-        x.ami === 'busy' ? h('span', {class: 'dots'}, 'is thinking') : h('span', {}, 'on the server cannot answer: ' + x.note + ' ', h('a', {href: '/account'}, 'Settings'))) :
+        x.ami === 'busy' ? h('span', {class: 'dots'}, 'is thinking') : h('span', {}, 'on the server cannot answer: ' + x.note + ' ', h('a', {href: '#', onclick: e => { e.preventDefault(); setView('settings'); }}, 'Settings'))) :
       h('span', {class: 'stl'}, stClose(x), h('b', {}, x.name), ' ',
       x.state === 'working' ? h('span', {class: 'dots', title: x.also ? 'It is at work and has not answered here yet. Roostry cannot see which of its requests it is on: this line shows in every room that still waits for its answer, until it posts here. The dots in the room list show only where it was asked last.' : ''},
         (x.also ? 'is working, not answered here yet' : 'is working on it') + (x.note ? ': ' + x.note : '')) :

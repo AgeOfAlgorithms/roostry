@@ -64,7 +64,7 @@ class Jobs:
             person = got[0]
             if not self.may(person):
                 return web.json_response({'error': 'your account may not run jobs on the server: an admin of this Roostry '
-                                                   'allows that per person, on the account page'}, status=403)
+                                                   'allows that per person, in Settings'}, status=403)
             if os.environ.get('ROOSTRY_EXE'):
                 return web.json_response({'error': 'the packaged Roostry cannot run server jobs yet: run it from source'}, status=400)
             cmd = msg.get('cmd')

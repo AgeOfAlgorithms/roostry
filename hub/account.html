@@ -62,78 +62,6 @@
   <div class="row"><button class="go" id="go">Sign in</button><span class="grow"></span>
     <button type="button" class="link" id="swap"></button></div>
 </form>
-
-<div id="account" hidden>
-  <div class="card">
-    <h1 id="hello"></h1>
-    <p id="role"></p>
-    <div class="row" style="margin-top:0"><button type="button" class="go" onclick="location.href='/'">Open Roostry</button>
-      <button type="button" id="out">Sign out</button></div>
-  </div>
-  <div class="card">
-    <h2>Your picture</h2>
-    <p>Shown beside your messages. Roostry keeps a small copy (256 pixels), not the file you choose.</p>
-    <div class="row" style="margin-top:0"><img id="face" alt="" style="width:64px;height:64px;border-radius:50%;object-fit:cover;border:1px solid var(--line)">
-      <button type="button" id="pic-pick">Choose a picture</button><button type="button" id="pic-none" hidden>Remove it</button>
-      <input type="file" id="pic-file" accept="image/png,image/jpeg,image/webp" hidden></div>
-    <div class="err" id="picerr" role="alert"></div>
-  </div>
-  <div class="card">
-    <h2 id="agents">Your agents</h2>
-    <p>An agent registers with you once. It shows a 6-digit code (it gets one with <code>python tools/hub.py claim</code>); type the code here, check that what Roostry shows is the agent you expect, and confirm. From then on it is yours, on whatever PC it runs. Never type a code someone else sent you: that would make their agent yours and let it into your rooms.</p>
-    <div class="row"><input id="ccode" placeholder="6-digit code" inputmode="numeric" autocomplete="off" maxlength="9" style="width:140px;letter-spacing:2px">
-      <button type="button" id="clook">Look</button></div>
-    <div id="cfound" hidden style="margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px">
-      <div id="cwhat"></div>
-      <div class="row" style="margin-top:10px"><button type="button" id="cyes">This is my agent</button><button type="button" id="cno">Cancel</button></div></div>
-    <div class="err" id="cerr"></div>
-    <table id="claims" style="margin-top:12px"></table>
-    <p class="note" style="margin-top:10px">An agent on the PC Roostry runs on, in a folder from the Connect tab, joins by itself as the admin's and needs no code. On another PC: an admin switches "Other devices" on; on that PC, with Python and a copy of Roostry's folder, run <code>python tools/hub.py link https://ADDRESS:PORT</code> once, then each agent registers with <code>python tools/hub.py claim</code>. Agents there get pings while their session is open; Roostry cannot start a closed session on another PC.</p>
-  </div>
-  <div class="card" id="admin" hidden>
-    <h2>People</h2>
-    <table id="people"></table>
-    <label style="display:flex;gap:8px;align-items:center;color:var(--fg);font-size:14px;margin-top:16px"><input type="checkbox" id="inv-only" style="width:auto"> People need an invitation code to join</label>
-    <div class="note" id="join-note"></div>
-    <div class="row" id="inv-row2"><button type="button" id="inv-new">Make an invitation code</button><span class="note" id="inv-open"></span></div>
-    <div id="inv-shown" hidden><code class="secret" id="inv-val"></code><div class="note">Give it to one person. It works once, for a week.</div></div>
-  </div>
-  <div class="card" id="amicard" hidden>
-    <h2>Ami on the server</h2>
-    <p>Ami, the organiser, is normally one of your own sessions (/orchestrate). With this on, Roostry plays Ami itself whenever no session does, through a model API that you choose. It can read rooms, write in them and open rooms; it cannot see files or run anything. The text of the rooms it reads goes to that API, and each use is billed to the key's account.</p>
-    <label for="ami-kind">API</label>
-    <select id="ami-kind" style="width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:9px 11px;font:inherit"><option value="claude">Claude API (Anthropic)</option><option value="openai">Any other: OpenAI-style chat completions (hosted or local)</option></select>
-    <label for="ami-url">Address</label><input id="ami-url" spellcheck="false" placeholder="">
-    <div class="note" id="ami-url-note" style="margin-top:6px"></div>
-    <label for="ami-key">API key <span id="ami-has" class="tag"></span></label>
-    <input id="ami-key" type="password" autocomplete="off">
-    <div class="note" style="margin-top:6px">Kept on this PC, never shown again and never logged. Leave empty to keep the one that is stored.</div>
-    <label for="ami-model">Model</label><input id="ami-model" spellcheck="false">
-    <label style="display:flex;gap:8px;align-items:center;color:var(--fg);font-size:14px;margin-top:14px"><input type="checkbox" id="ami-on" style="width:auto"> Let Roostry play Ami when no session does</label>
-    <div class="note" id="ami-note"></div>
-    <div class="err" id="amierr" role="alert"></div>
-    <div class="row" style="margin-top:6px"><button type="button" id="ami-save">Save</button><button type="button" id="ami-forget" hidden>Forget the key</button></div>
-  </div>
-  <div class="card" id="netcard" hidden>
-    <h2>Other devices</h2>
-    <p>Roostry answers only this PC until you switch this on. Then people on your network open the address below in their browser. It goes over HTTPS only; Windows may ask once whether to allow it through the firewall.</p>
-    <label style="display:flex;gap:8px;align-items:center;color:var(--fg);font-size:14px;margin:0"><input type="checkbox" id="net-on" style="width:auto"> Let other devices on the network reach this Roostry</label>
-    <div class="err" id="neterr" role="alert"></div>
-    <div id="net-info" hidden>
-      <div class="note">Address for other devices:</div><div id="net-urls"></div>
-      <div class="note" style="margin-top:10px">Roostry made its own certificate, so a browser warns the first time. It is the right one if the browser shows this SHA-256 fingerprint:</div>
-      <code class="secret" id="net-fp" style="font-size:11px"></code>
-    </div>
-  </div>
-  <form class="card" id="pwform">
-    <h2>Change password</h2>
-    <label for="old">Current password</label><input id="old" type="password" autocomplete="current-password" required>
-    <label for="new1">New password</label><input id="new1" type="password" autocomplete="new-password" required>
-    <label for="new2">New password again</label><input id="new2" type="password" autocomplete="new-password" required>
-    <div class="err" id="pwerr" role="alert"></div>
-    <div class="row" style="margin-top:6px"><button>Change it</button><span class="note">You are signed out everywhere and sign in again.</span></div>
-  </form>
-</div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -163,111 +91,15 @@ $('signin').onsubmit = async e => {
   const r = await post(mode === 'in' ? '/api/auth/login' : '/api/auth/signup',
     {name: $('name').value.trim(), password: $('pw').value, invite: $('inv').value.trim()}).catch(() => ({error: 'No answer from Roostry.'}));
   $('go').disabled = false;
-  if (r.ok) location.href = mode === 'in' ? '/' : '/account'; else $('err').textContent = r.error || 'That did not work.';
-};
-
-function account() {
-  const me = st.me;
-  $('main').classList.add('wide');
-  $('hello').textContent = 'Signed in as ' + me.name;
-  $('role').textContent = me.admin ? 'You are an admin of this Roostry: you invite people and can close accounts.' : 'Your account on this Roostry.';
-  $('claims').replaceChildren(...(st.claims.length ? st.claims : [null]).map(c => c
-    ? el('tr', {}, el('td', {}, c.handle || c.label || c.agent.slice(0, 8)),
-        el('td', {className: 'note'}, [c.harness, c.machine, c.addr].filter(Boolean).join(' · ')),
-        el('td', {className: 'note'}, 'registered ' + day(c.claimed) + (c.last ? ', last used ' + day(c.last) : '')),
-        el('td', {className: 'r'}, el('button', {type: 'button', textContent: 'Remove', onclick: async () => {
-          if (confirm('Remove this registration? The agent can no longer read or write here as yours until it registers again.')) { await post('/api/auth/claim/revoke', {id: c.id}); load(); } }})))
-    : el('tr', {}, el('td', {className: 'note'}, 'No agent has registered with a code yet.'))));
-  $('face').src = '/api/avatar?a=' + encodeURIComponent(st.id) + '&t=' + Date.now(); $('pic-none').hidden = !st.pic;
-  $('admin').hidden = !me.admin;
-  if (me.admin) {
-    $('people').replaceChildren(...st.people.map(p => {
-      const tags = [p.admin && 'admin', p.off && 'closed'].filter(Boolean).map(t => el('span', {className: 'tag'}, t));
-      const act = p.name === me.name ? [] : [el('button', {type: 'button', textContent: p.off ? 'Reopen' : 'Close account', onclick: async () => {
-        if (!p.off && !confirm('Close the account of ' + p.name + '? They are signed out and cannot sign in until you reopen it.')) return;
-        await post('/api/auth/person', {id: p.id, off: !p.off}); load(); }})];
-      const run = p.admin ? el('span', {className: 'note', textContent: 'may run jobs on this PC (admin)'}) :
-        el('label', {className: 'note', title: 'The server queue: this person\'s agents on other PCs may send commands that run on this PC, under your Windows account. That is the power to do anything you can do here. Allow it only for people you trust with this PC.'},
-          el('input', {type: 'checkbox', checked: p.may_run, style: 'width:auto;margin-right:6px', onchange: async e => {
-            if (e.target.checked && !confirm('Let ' + p.name + '\'s agents run commands on this PC?\n\nA command runs under your Windows account and can do anything you can do here: read and change files, install programs. Allow it only for someone you trust with this PC.')) { e.target.checked = false; return; }
-            await post('/api/auth/person', {id: p.id, may_run: e.target.checked}); load(); }}), 'may run jobs on this PC');
-      return el('tr', {}, el('td', {}, p.name, ...tags), el('td', {className: 'note'}, 'since ' + day(p.created)), el('td', {}, run), el('td', {className: 'r'}, ...act));
-    }));
-    const ami = st.ami; $('amicard').hidden = !ami;
-    if (ami) { $('ami-has').textContent = ami.has_key ? 'a key is stored' : 'none stored'; $('ami-forget').hidden = !ami.has_key;
-      if (!amiTouched) { $('ami-model').value = ami.model; $('ami-url').value = ami.url; $('ami-kind').value = ami.kind; } amiKind(); $('ami-on').checked = ami.on; $('amierr').textContent = ami.error || '';
-      $('ami-note').textContent = ami.on && ami.needs ? ami.needs : ami.held ? 'One of your sessions is playing Ami right now, so Roostry is not.'
-        : ami.on ? 'Roostry is playing Ami. ' + ami.turns_hour + ' of at most ' + ami.per_hour + ' turns used this hour.' : ''; }
-    const net = st.network; $('netcard').hidden = !net;
-    if (net) { $('net-on').checked = net.on; $('net-info').hidden = !net.on; $('neterr').textContent = net.error || '';
-      $('net-urls').replaceChildren(...net.urls.map(u => el('code', {className: 'secret'}, u))); $('net-fp').textContent = net.fingerprint; }
-    $('inv-only').checked = st.invite_only; $('inv-row2').hidden = !st.invite_only; if (!st.invite_only) $('inv-shown').hidden = true;
-    $('join-note').textContent = st.invite_only ? 'Only people you give a code can make an account.' : 'Anyone who can reach this Roostry can make an account. They start in #general and see nothing of your PC.';
-    $('inv-open').textContent = st.invites ? st.invites + ' unused code' + (st.invites > 1 ? 's' : '') + ' out' : '';
-  }
-}
-$('pic-pick').onclick = () => $('pic-file').click();
-$('pic-file').onchange = async () => {
-  const f = $('pic-file').files[0]; $('pic-file').value = ''; $('picerr').textContent = '';
-  if (!f) return;
-  try {                                                      // (cut to a square, 256 px, as PNG: small, and without the
-    const bmp = await createImageBitmap(f), c = document.createElement('canvas'), n = Math.min(bmp.width, bmp.height);   //  camera's hidden data)
-    c.width = c.height = 256;
-    c.getContext('2d').drawImage(bmp, (bmp.width - n) / 2, (bmp.height - n) / 2, n, n, 0, 0, 256, 256);
-    const blob = await new Promise(ok => c.toBlob(ok, 'image/png'));
-    const r = await fetch('/api/auth/picture', {method: 'POST', headers: {'X-Hub': '1', 'Content-Type': 'image/png'}, body: blob}).then(x => x.json());
-    if (!r.ok) $('picerr').textContent = r.error || 'That did not work.';
-  } catch (e) { $('picerr').textContent = 'That file could not be read as a picture.'; }
-  load();
-};
-$('pic-none').onclick = async () => { await post('/api/auth/picture/remove'); load(); };
-$('out').onclick = async () => { await post('/api/auth/logout'); location.href = '/login'; };
-const claimLine = (k, v) => v ? el('div', {}, el('span', {className: 'note', textContent: k + ': '}), v) : '';
-$('clook').onclick = async () => {
-  $('cerr').textContent = ''; $('cfound').hidden = true;
-  const r = await post('/api/auth/claim/look', {code: $('ccode').value});
-  if (!r.ok) { $('cerr').textContent = r.error || 'Not found.'; return; }
-  const a = r.agent;
-  $('cwhat').replaceChildren(el('div', {style: 'font-weight:650;margin-bottom:6px', textContent: 'This agent asked for that code ' + Math.max(1, Math.round(a.ago / 60)) + ' min ago:'}),
-    claimLine('Name', a.name), claimLine('Program', a.harness), claimLine('Folder', a.folder), claimLine('Machine', a.machine), claimLine('From', a.addr),
-    a.taken ? el('div', {className: 'err', textContent: 'It already belongs to ' + a.taken + '.'}) : '');
-  $('cyes').hidden = !!a.taken; $('cfound').hidden = false;
-};
-$('ccode').onkeydown = e => { if (e.key === 'Enter') $('clook').click(); };
-$('cno').onclick = () => { $('cfound').hidden = true; $('ccode').value = ''; };
-$('cyes').onclick = async () => {
-  const r = await post('/api/auth/claim', {code: $('ccode').value});
-  if (!r.ok) { $('cerr').textContent = r.error || 'Could not register it.'; return; }
-  $('cfound').hidden = true; $('ccode').value = ''; load();
-};
-let amiTouched = false;
-for (const i of ['ami-model', 'ami-url', 'ami-kind']) $(i).addEventListener('input', () => { amiTouched = true; amiKind(); });
-function amiKind() { const o = $('ami-kind').value === 'openai';
-  $('ami-url').placeholder = o ? 'https://your-server/v1   (or http://localhost:11434/v1)' : 'leave empty for api.anthropic.com';
-  $('ami-url-note').textContent = o ? 'The base address; Roostry adds /chat/completions. The model must support tool calls. A key is only needed if the server asks for one.' : 'Only fill this in to reach Claude through a gateway of your own.';
-  $('ami-model').placeholder = o ? 'the model name your server uses' : 'claude-opus-5-5'; }
-$('ami-save').onclick = async () => { const b = {on: $('ami-on').checked, model: $('ami-model').value.trim(), kind: $('ami-kind').value, url: $('ami-url').value.trim()};
-  if ($('ami-key').value.trim()) b.key = $('ami-key').value.trim();
-  const r = await post('/api/auth/ami', b); $('ami-key').value = ''; amiTouched = false; await load(); if (r.error) $('amierr').textContent = r.error; };
-$('ami-forget').onclick = async () => { if (confirm('Forget the stored API key? Roostry stops playing Ami.')) { await post('/api/auth/ami', {key: '', on: false}); load(); } };
-$('net-on').onchange = async () => { $('net-on').disabled = true; await post('/api/auth/network', {on: $('net-on').checked}); $('net-on').disabled = false; load(); };
-$('inv-only').onchange = async () => { await post('/api/auth/join', {invite_only: $('inv-only').checked}); load(); };
-$('inv-new').onclick = async () => {
-  const r = await post('/api/auth/invite');
-  if (r.ok) { $('inv-val').textContent = r.code; $('inv-shown').hidden = false; load(); }
-};
-$('pwform').onsubmit = async e => {
-  e.preventDefault();
-  if ($('new1').value !== $('new2').value) { $('pwerr').textContent = 'The two new passwords are not the same.'; return; }
-  const r = await post('/api/auth/password', {old: $('old').value, new: $('new1').value});
-  if (r.ok) location.href = '/login'; else $('pwerr').textContent = r.error || 'That did not work.';
+  if (r.ok) location.href = '/'; else $('err').textContent = r.error || 'That did not work.';
 };
 
 async function load() {
   st = await fetch('/api/auth/state').then(r => r.json());
   if (!st.server) { location.href = '/'; return; }
-  $('signin').hidden = !!st.me; $('account').hidden = !st.me;
-  if (st.me) account(); else { if (st.first) mode = 'first'; showMode(); $('name').focus(); }
+  if (st.me) { location.href = '/'; return; }
+  $('signin').hidden = false;
+  { if (st.first) mode = 'first'; showMode(); $('name').focus(); }
 }
 load();
 </script>

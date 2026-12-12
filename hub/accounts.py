@@ -437,13 +437,11 @@ class Accounts:
 
         async def login_page(req):
             if not self.server or req.get('person'):
-                raise web.HTTPFound('/account' if self.server else '/')
+                raise web.HTTPFound('/')
             return self.themed(page, theme)
 
         async def account_page(req):
-            if not self.server:
-                raise web.HTTPFound('/')
-            return self.themed(page, theme)
+            raise web.HTTPFound('/' if not self.server or req.get('person') else '/login')   # (the account is inside the app now)
 
         async def state(req):
             me = req.get('person')

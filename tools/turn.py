@@ -176,7 +176,7 @@ def tls(url, pin=None, timeout=5.0):
         s = ctx.wrap_socket(socket.create_connection((host, port), timeout=timeout), server_hostname=host)
     except ssl.SSLError as e:
         raise Refused('the server\'s certificate was not accepted (%s). Link this PC with the fingerprint shown on '
-                      'Roostry\'s account page: python tools/hub.py link' % (getattr(e, 'reason', None) or 'TLS error'))
+                      'Roostry\'s Settings: python tools/hub.py link' % (getattr(e, 'reason', None) or 'TLS error'))
     seen = fingerprint(s.getpeercert(True))
     if pin and seen.replace(':', '') != pin.replace(':', '').replace(' ', '').upper():
         s.close()

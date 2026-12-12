@@ -296,11 +296,11 @@ for path, body in (('/api/settings', {'theme': 'pine'}), ('/api/chat/agent/delet
     s, b, *_ = http(path, body, cookie=kim)
     check('a person who is not an admin cannot call %s' % path, s == 403, (s, b))
 s, b, *_ = http('/api/settings', {'theme': 'signal', 'fs': 1}, cookie=sam)
-s2, page, *_ = http('/account', cookie=kim)
-check('the account page comes in the theme chosen in the app', s == 200 and s2 == 200 and '<html lang="en" data-theme="signal">' in page
+s2, page, *_ = http('/login')
+check('the sign-in page comes in the theme chosen in the app', s == 200 and s2 == 200 and '<html lang="en" data-theme="signal">' in page
       and ':root[data-theme="signal"] {' in page and '/*THEMES*/' not in page, (s, s2, str(page)[:200]))
 s, b, *_ = http('/api/settings', {'theme': 'system', 'fs': 1}, cookie=sam)
-s2, page, *_ = http('/account', cookie=kim)
+s2, page, *_ = http('/login')
 check('... and with "Match Windows" it follows the PC\'s light or dark', s2 == 200 and 'data-theme="system"' in page and 'prefers-color-scheme: light' in page, str(page)[:200])
 http('/api/settings', {'theme': 'pine', 'fs': 1}, cookie=sam)
 s, b, *_ = http('/api/schedules', cookie=kim)

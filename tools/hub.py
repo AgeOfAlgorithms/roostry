@@ -67,15 +67,15 @@ connections from that):
 
 Whose agent this is:
     python tools/hub.py claim                         register this agent with its person: prints a 6-digit code;
-                                                      SHOW IT TO THE USER, who types it in Roostry (their name, top
-                                                      right, "Your agents"). Once per agent; it waits until the code
+                                                      SHOW IT TO THE USER, who types it in Roostry (Chat, under the
+                                                      agents: "Register an agent"). Once per agent; it waits until the code
                                                       is typed (--no-wait: print the code and return). Needed on any
                                                       PC but the one Roostry runs on, where an agent that never
                                                       registered is the admin's.
 
 On another PC than the one Roostry runs on (the server's admin switches "Other devices" on):
     python tools/hub.py link https://<server>:<port>  point this PC at that Roostry: shows the server's certificate
-                                                      fingerprint to compare with the account page there
+                                                      fingerprint to compare with Settings there
                                                       (--fingerprint F: check against F; --yes: without asking)
     python tools/hub.py link                          what this PC is linked to
     python tools/hub.py unlink                        forget the link
@@ -320,7 +320,7 @@ def link_pc(a):
             pin = seen
             if not opt.get('fingerprint'):
                 print('The server made its own certificate. Its fingerprint (SHA-256) is:\n\n    %s\n\nCompare it with '
-                      '"Other devices" on Roostry\'s account page, opened on the server itself. If they differ, something '
+                      '"Other devices" in Roostry\'s Settings, opened on the server itself. If they differ, something '
                       'else is answering at this address: stop here.' % seen)
                 if not yes and input('Is it the same? [y/N] ').strip().lower() not in ('y', 'yes'):
                     print('hub: not linked')
@@ -365,7 +365,7 @@ def claim(a):
     turn.keep_credential(who['agent'], r['token'])
     code = r['code'][:3] + ' ' + r['code'][3:]
     print('hub: SHOW THE USER THIS CODE:   %s\n'
-          'They type it in Roostry: their name (top right), "Your agents". Roostry shows them this agent before they '
+          'They type it in Roostry: in Chat, under the agents: "Register an agent with its code". Roostry shows them this agent before they '
           'confirm. The code works once, for %d minutes; until then this agent sees nothing there.' % (code, r.get('minutes', 10)), flush=True)
     if '--no-wait' in a:
         return 0
@@ -413,7 +413,7 @@ def node(a):
         if not r or r.get('error'):
             sys.exit('hub: %s' % ((r or {}).get('error') or 'no answer from the server'))
         turn.keep_credential(me_id, r['token'])
-        print('hub: SHOW THE USER THIS CODE:   %s %s\nThey type it in Roostry (their name, top right, "Your agents") to say '
+        print('hub: SHOW THE USER THIS CODE:   %s %s\nThey type it in Roostry (in Chat, under the agents: "Register an agent with its code") to say '
               'this PC\'s helper is theirs. It works once, for %d minutes.' % (r['code'][:3], r['code'][3:], r.get('minutes', 10)), flush=True)
         t0 = time.time()
         while not (turn.ask(dict(who, op='chat.claimed'), timeout=5.0) or {}).get('claimed'):

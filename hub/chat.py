@@ -45,7 +45,7 @@ MAX_TEXT = 8000
 UNCLAIMED = ('this agent is not registered with a person of this Roostry (or its registration was removed). Run '
              '`python tools/hub.py claim` and show the user the 6-digit code it prints: they type it in Roostry.')
 UNCLAIMED_WAITING = ('this agent\'s code has not been typed in yet. Show the user the 6-digit code from `python tools/hub.py claim`: '
-                     'they type it in Roostry (their name, top right, then "Your agents"). Until then it sees nothing here.')
+                     'they type it in Roostry (in Chat, under the agents: "Register an agent with its code"). Until then it sees nothing here.')
 
 
 class Chat:

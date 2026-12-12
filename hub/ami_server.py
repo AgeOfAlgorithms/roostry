@@ -235,7 +235,7 @@ class ServerAmi:
         except ImportError:
             return 'the Python package "anthropic" is not installed (pip install anthropic)'
         if isinstance(e, anthropic.AuthenticationError):
-            return 'the API key was refused: enter a valid one on the account page'
+            return 'the API key was refused: enter a valid one in Settings'
         if isinstance(e, anthropic.PermissionDeniedError):
             return 'the API key may not use this model'
         if isinstance(e, anthropic.NotFoundError):
@@ -307,9 +307,9 @@ class ServerAmi:
                 async with http.post(url, json={'model': self.model(), 'messages': messages, 'tools': tools},
                                      headers=headers) as resp:
                     if resp.status == 401 or resp.status == 403:
-                        raise ApiError('the API refused the key (%d): enter a valid one on the account page' % resp.status)
+                        raise ApiError('the API refused the key (%d): enter a valid one in Settings' % resp.status)
                     if resp.status == 404:
-                        raise ApiError('the API has no such address or model (404): check both on the account page')
+                        raise ApiError('the API has no such address or model (404): check both in Settings')
                     if resp.status == 429:
                         raise ApiError('rate limited by the API: it tries again with the next message')
                     if resp.status >= 400:
