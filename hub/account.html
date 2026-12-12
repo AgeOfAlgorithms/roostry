@@ -94,9 +94,13 @@
   </div>
   <div class="card" id="amicard" hidden>
     <h2>Ami on the server</h2>
-    <p>Ami, the organiser, is normally one of your own sessions (/orchestrate). With this on, Roostry plays Ami itself whenever no session does, through the Claude API with a key you enter. It can read rooms, write in them and open rooms; it cannot see files or run anything. Each use is billed to the key's account.</p>
-    <label for="ami-key">Claude API key <span id="ami-has" class="tag"></span></label>
-    <input id="ami-key" type="password" autocomplete="off" placeholder="sk-ant-...">
+    <p>Ami, the organiser, is normally one of your own sessions (/orchestrate). With this on, Roostry plays Ami itself whenever no session does, through a model API that you choose. It can read rooms, write in them and open rooms; it cannot see files or run anything. The text of the rooms it reads goes to that API, and each use is billed to the key's account.</p>
+    <label for="ami-kind">API</label>
+    <select id="ami-kind" style="width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:9px 11px;font:inherit"><option value="claude">Claude API (Anthropic)</option><option value="openai">Any other: OpenAI-style chat completions (hosted or local)</option></select>
+    <label for="ami-url">Address</label><input id="ami-url" spellcheck="false" placeholder="">
+    <div class="note" id="ami-url-note" style="margin-top:6px"></div>
+    <label for="ami-key">API key <span id="ami-has" class="tag"></span></label>
+    <input id="ami-key" type="password" autocomplete="off">
     <div class="note" style="margin-top:6px">Kept on this PC, never shown again and never logged. Leave empty to keep the one that is stored.</div>
     <label for="ami-model">Model</label><input id="ami-model" spellcheck="false">
     <label style="display:flex;gap:8px;align-items:center;color:var(--fg);font-size:14px;margin-top:14px"><input type="checkbox" id="ami-on" style="width:auto"> Let Roostry play Ami when no session does</label>
@@ -178,8 +182,8 @@ function account() {
     }));
     const ami = st.ami; $('amicard').hidden = !ami;
     if (ami) { $('ami-has').textContent = ami.has_key ? 'a key is stored' : 'none stored'; $('ami-forget').hidden = !ami.has_key;
-      if (document.activeElement !== $('ami-model')) $('ami-model').value = ami.model; $('ami-on').checked = ami.on; $('amierr').textContent = ami.error || '';
-      $('ami-note').textContent = ami.on && !ami.has_key ? 'It needs a key before it can do anything.' : ami.held ? 'One of your sessions is playing Ami right now, so Roostry is not.'
+      if (!amiTouched) { $('ami-model').value = ami.model; $('ami-url').value = ami.url; $('ami-kind').value = ami.kind; } amiKind(); $('ami-on').checked = ami.on; $('amierr').textContent = ami.error || '';
+      $('ami-note').textContent = ami.on && ami.needs ? ami.needs : ami.held ? 'One of your sessions is playing Ami right now, so Roostry is not.'
         : ami.on ? 'Roostry is playing Ami. ' + ami.turns_hour + ' of at most ' + ami.per_hour + ' turns used this hour.' : ''; }
     const net = st.network; $('netcard').hidden = !net;
     if (net) { $('net-on').checked = net.on; $('net-info').hidden = !net.on; $('neterr').textContent = net.error || '';
@@ -209,9 +213,15 @@ $('knew').onclick = async () => {
   const r = await post('/api/auth/key', {label: $('klabel').value.trim()});
   if (r.ok) { $('kval').textContent = r.key; $('kshown').hidden = false; $('klabel').value = ''; load(); }
 };
-$('ami-save').onclick = async () => { const b = {on: $('ami-on').checked, model: $('ami-model').value.trim()};
+let amiTouched = false;
+for (const i of ['ami-model', 'ami-url', 'ami-kind']) $(i).addEventListener('input', () => { amiTouched = true; amiKind(); });
+function amiKind() { const o = $('ami-kind').value === 'openai';
+  $('ami-url').placeholder = o ? 'https://your-server/v1   (or http://localhost:11434/v1)' : 'leave empty for api.anthropic.com';
+  $('ami-url-note').textContent = o ? 'The base address; Roostry adds /chat/completions. The model must support tool calls. A key is only needed if the server asks for one.' : 'Only fill this in to reach Claude through a gateway of your own.';
+  $('ami-model').placeholder = o ? 'the model name your server uses' : 'claude-opus-5-5'; }
+$('ami-save').onclick = async () => { const b = {on: $('ami-on').checked, model: $('ami-model').value.trim(), kind: $('ami-kind').value, url: $('ami-url').value.trim()};
   if ($('ami-key').value.trim()) b.key = $('ami-key').value.trim();
-  await post('/api/auth/ami', b); $('ami-key').value = ''; load(); };
+  const r = await post('/api/auth/ami', b); $('ami-key').value = ''; amiTouched = false; await load(); if (r.error) $('amierr').textContent = r.error; };
 $('ami-forget').onclick = async () => { if (confirm('Forget the stored API key? Roostry stops playing Ami.')) { await post('/api/auth/ami', {key: '', on: false}); load(); } };
 $('net-on').onchange = async () => { $('net-on').disabled = true; await post('/api/auth/network', {on: $('net-on').checked}); $('net-on').disabled = false; load(); };
 $('inv-only').onchange = async () => { await post('/api/auth/join', {invite_only: $('inv-only').checked}); load(); };

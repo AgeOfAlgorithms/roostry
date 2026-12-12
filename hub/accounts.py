@@ -452,8 +452,8 @@ class Accounts:
             if not req['person']['admin'] or not self.ami:
                 return no('Only an admin can do that.', 403)
             b = await req.json()
-            self.ami.set(on=b.get('on'), key=b.get('key'), model=b.get('model'))
-            return web.json_response({'ok': True, 'ami': self.ami.view()})
+            err = self.ami.set(on=b.get('on'), key=b.get('key'), model=b.get('model'), kind=b.get('kind'), url=b.get('url'))
+            return web.json_response({'ok': not err, 'error': err, 'ami': self.ami.view()})
 
         async def network(req):                           # (an admin lets other devices in, or not)
             if not req['person']['admin'] or not self.net:

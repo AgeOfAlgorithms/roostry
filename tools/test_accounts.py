@@ -341,6 +341,50 @@ s, b, *_ = http('/api/chat/send', {'room': gen, 'text': 'and now nobody plays Am
 time.sleep(4)
 check('switched off, it does nothing', len(ami_lines()) == 2 and not http('/api/auth/state', cookie=sam)[1]['ami']['on'], ami_lines())
 
+# ---- any API: the admin gives the address and the model (a stand-in server that speaks chat completions)
+import re
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import threading
+
+SEEN = []
+
+
+class Completions(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        SEEN.append((self.path, self.headers.get('Authorization'), body))
+        if any(m['role'] == 'tool' for m in body['messages']):
+            msg = {'role': 'assistant', 'content': 'done'}
+        else:
+            room = re.search(r'\[#(\S+)\]', body['messages'][1]['content']).group(1)
+            msg = {'role': 'assistant', 'content': None, 'tool_calls': [{'id': 'c1', 'type': 'function', 'function': {
+                'name': 'say', 'arguments': json.dumps({'room': room, 'text': 'From the other API: @ssssssss please look.'})}}]}
+        out = json.dumps({'choices': [{'message': msg, 'finish_reason': 'stop'}]}).encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *a):
+        pass
+
+
+srv = HTTPServer(('127.0.0.1', 0), Completions)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+s, b, *_ = http('/api/auth/ami', {'kind': 'openai', 'url': 'http://some-server.example/v1', 'model': 'm'}, cookie=sam)
+check('an address on another machine must be https', not b.get('ok') and 'https' in b.get('error', ''), b)
+s, b, *_ = http('/api/auth/ami', {'on': True, 'kind': 'openai', 'url': 'http://127.0.0.1:%d/v1' % srv.server_port, 'model': 'local-model'}, cookie=sam)
+v = b.get('ami') or {}
+check('the admin gives another API\'s address and model', b.get('ok') and v.get('kind') == 'openai' and v.get('model') == 'local-model' and v.get('on'), b)
+check('... and what was waiting goes to that API, which answers through the same tools',
+      wait_for(lambda: len(ami_lines()) == 3) and 'From the other API' in ami_lines()[-1], ami_lines())
+check('... asked for the model the admin named, with the key', SEEN and SEEN[0][0] == '/v1/chat/completions'
+      and SEEN[0][2]['model'] == 'local-model' and SEEN[0][1] == 'Bearer sk-test-secret-123'
+      and [t['function']['name'] for t in SEEN[0][2]['tools']] == ['list_rooms', 'list_agents', 'read_room', 'say', 'open_room'], SEEN[:1])
+s, b, *_ = http('/api/auth/ami', {'on': False}, cookie=sam)
+srv.shutdown()
+
 # ---- other devices: https only, when an admin says so
 import socket
 import ssl

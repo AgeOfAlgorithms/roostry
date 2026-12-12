@@ -13,11 +13,18 @@ Rules it runs under:
   - It acts with the authority of the person whose message started the turn, never more: what it writes can start
     only that person's closed agents (Chat.may_wake), as if that person had written it.
   - A cap on turns per hour, so that agents writing to it in a loop cannot spend without end.
+  - Any API (the user, 2026-12-12: "let the admin fill out the url and the model"): the Claude API, or any server
+    that speaks the OpenAI-style chat-completions protocol with tool calls (most hosted and local model servers
+    do), at the address the admin gives. The rooms' text of a turn goes to that address, so it must be https,
+    or on this PC.
 """
 import asyncio
 import json
 import os
 import time
+from urllib.parse import urlparse
+
+import aiohttp
 
 BOSS = 'orchestrator'
 MODEL = 'claude-opus-5-5'
@@ -68,6 +75,10 @@ TOOLS = [
 ]
 
 
+class ApiError(Exception):
+    """what went wrong at the API, in words for the admin (never the key)"""
+
+
 class ServerAmi:
     def __init__(self, chat, data, log):
         self.chat, self.log = chat, log
@@ -88,10 +99,26 @@ class ServerAmi:
         except OSError:
             return None
 
-    def on(self):
-        return bool(self.cfg().get('on') and self.key())
+    def kind(self):
+        return 'openai' if self.cfg().get('kind') == 'openai' else 'claude'
 
-    def set(self, on=None, key=None, model=None):
+    def ready(self):
+        """why it cannot run, or ''"""
+        if self.kind() == 'claude':
+            return '' if self.key() else 'It needs an API key.'
+        return '' if self.cfg().get('url') else 'It needs the address of the API.'      # (a local server may need no key)
+
+    def on(self):
+        return bool(self.cfg().get('on') and not self.ready())
+
+    def set(self, on=None, key=None, model=None, kind=None, url=None):
+        """-> '' or what is wrong with the address"""
+        if url is not None and str(url).strip():
+            u = urlparse(str(url).strip())
+            if u.scheme not in ('http', 'https') or not u.hostname:
+                return 'The address starts with https:// (or http:// for a server on this PC).'
+            if u.scheme == 'http' and u.hostname not in ('127.0.0.1', 'localhost', '::1'):
+                return 'An address on another machine must be https: the key and the rooms\' text would cross the network in the clear.'
         if key is not None:
             key = str(key).strip()
             if key:
@@ -104,15 +131,21 @@ class ServerAmi:
         if on is not None:
             cfg['on'] = bool(on)
         if model is not None:
-            cfg['model'] = str(model).strip()[:60] or MODEL
+            cfg['model'] = str(model).strip()[:100]
+        if kind is not None:
+            cfg['kind'] = 'openai' if kind == 'openai' else 'claude'
+        if url is not None:
+            cfg['url'] = str(url).strip().rstrip('/')[:300]
         json.dump(cfg, open(self.cfg_path, 'w', encoding='utf-8'))
         if self.on():
             self.on_ping()                                # (what was waiting for the role)
+        return ''
 
     def view(self):
         """for the admin's account page: never the key"""
         now = time.time()
-        return {'on': bool(self.cfg().get('on')), 'has_key': bool(self.key()), 'model': self.cfg().get('model') or MODEL,
+        return {'on': bool(self.cfg().get('on')), 'has_key': bool(self.key()), 'model': self.model(),
+                'kind': self.kind(), 'url': self.cfg().get('url') or '', 'needs': self.ready(),
                 'error': self.error, 'held': self.chat.boss() != BOSS,
                 'turns_hour': len([t for t in self.turns if t > now - 3600]), 'per_hour': PER_HOUR}
 
@@ -162,7 +195,14 @@ class ServerAmi:
         if self.waiting():
             self.on_ping()
 
+    def model(self):
+        return self.cfg().get('model') or (MODEL if self.kind() == 'claude' else '')
+
     def explain(self, e):
+        if isinstance(e, ApiError):
+            return str(e)
+        if isinstance(e, (aiohttp.ClientError, asyncio.TimeoutError)):
+            return 'no connection to the API at %s' % (self.cfg().get('url') or '?')
         try:
             import anthropic
         except ImportError:
@@ -172,7 +212,7 @@ class ServerAmi:
         if isinstance(e, anthropic.PermissionDeniedError):
             return 'the API key may not use this model'
         if isinstance(e, anthropic.NotFoundError):
-            return 'no such model: %s' % (self.cfg().get('model') or MODEL)
+            return 'no such model: %s' % self.model()
         if isinstance(e, anthropic.RateLimitError):
             return 'rate limited by the API: it tries again with the next message'
         if isinstance(e, anthropic.APIStatusError):
@@ -185,20 +225,23 @@ class ServerAmi:
         if self.client_for:
             return self.client_for(self.key())
         import anthropic
-        return anthropic.AsyncAnthropic(api_key=self.key())
+        url = self.cfg().get('url')
+        return anthropic.AsyncAnthropic(api_key=self.key(), **({'base_url': url} if url else {}))
 
     async def run(self, items, person):
         text = 'New for you (%s):\n\n%s' % (
             time.strftime('%Y-%m-%d %H:%M'),
             '\n\n'.join('[#%s] %s: %s' % (m['room'], 'USER' if m['kind'] == 'user' else m['name'], m['text']) for m in items))
+        if self.kind() == 'openai':
+            return await self.run_openai(text, person)
         messages = [{'role': 'user', 'content': text}]
         client = self.client()
-        for _ in range(MAX_STEPS):
+        extra = {} if self.cfg().get('url') else {'betas': ['server-side-fallback-2026-07-01'], 'fallbacks': 'default'}
+        for _ in range(MAX_STEPS):                                # (a proxy at another address may not know the beta)
             r = await client.beta.messages.create(
-                model=self.cfg().get('model') or MODEL, max_tokens=16000,
+                model=self.model(), max_tokens=16000,
                 system=[{'type': 'text', 'text': SYSTEM, 'cache_control': {'type': 'ephemeral'}}],
-                tools=TOOLS, messages=messages,
-                betas=['server-side-fallback-2026-07-01'], fallbacks='default')
+                tools=TOOLS, messages=messages, **extra)
             if r.stop_reason == 'pause_turn':
                 messages.append({'role': 'assistant', 'content': r.content})
                 continue
@@ -211,12 +254,53 @@ class ServerAmi:
             for b in r.content:
                 if b.type != 'tool_use':
                     continue
-                try:
-                    out, bad = self.tool(b.name, b.input if isinstance(b.input, dict) else {}, person), False
-                except Exception as e:
-                    out, bad = 'Error: %s' % (str(e) or type(e).__name__), True
-                results.append({'type': 'tool_result', 'tool_use_id': b.id, 'content': out[:20000], 'is_error': bad})
+                out, bad = self.call(b.name, b.input, person)
+                results.append({'type': 'tool_result', 'tool_use_id': b.id, 'content': out, 'is_error': bad})
             messages.append({'role': 'user', 'content': results})
+
+    def call(self, name, args, person):
+        """-> (what the tool answered, was it an error)"""
+        try:
+            return self.tool(name, args if isinstance(args, dict) else {}, person)[:20000], False
+        except Exception as e:
+            return 'Error: %s' % (str(e) or type(e).__name__), True
+
+    async def run_openai(self, text, person):
+        """the same turn against a server that speaks OpenAI-style chat completions with tool calls"""
+        messages = [{'role': 'system', 'content': SYSTEM}, {'role': 'user', 'content': text}]
+        tools = [{'type': 'function', 'function': {'name': t['name'], 'description': t['description'],
+                                                   'parameters': t['input_schema']}} for t in TOOLS]
+        headers = {'Authorization': 'Bearer ' + self.key()} if self.key() else {}
+        url = self.cfg()['url'] + ('' if self.cfg()['url'].endswith('/chat/completions') else '/chat/completions')
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=300)) as http:
+            for _ in range(MAX_STEPS):
+                async with http.post(url, json={'model': self.model(), 'messages': messages, 'tools': tools},
+                                     headers=headers) as resp:
+                    if resp.status == 401 or resp.status == 403:
+                        raise ApiError('the API refused the key (%d): enter a valid one on the account page' % resp.status)
+                    if resp.status == 404:
+                        raise ApiError('the API has no such address or model (404): check both on the account page')
+                    if resp.status == 429:
+                        raise ApiError('rate limited by the API: it tries again with the next message')
+                    if resp.status >= 400:
+                        raise ApiError('the API answered %d' % resp.status)
+                    try:
+                        msg = (await resp.json(content_type=None))['choices'][0]['message']
+                    except (ValueError, KeyError, IndexError, TypeError):
+                        raise ApiError('the answer is not in the chat-completions form: is the address right?')
+                calls = msg.get('tool_calls') or []
+                if not calls:
+                    return
+                messages.append({'role': 'assistant', 'content': msg.get('content'), 'tool_calls': calls})
+                for c in calls:
+                    f = c.get('function') or {}
+                    try:
+                        args = json.loads(f.get('arguments') or '{}')
+                    except ValueError:
+                        args, out = None, 'Error: the arguments are not valid JSON'
+                    if args is not None:
+                        out = self.call(str(f.get('name')), args, person)[0]
+                    messages.append({'role': 'tool', 'tool_call_id': c.get('id'), 'content': out})
 
     # ------------------------------------------------------------------------------------------------- tools
     def tool(self, name, a, person):
