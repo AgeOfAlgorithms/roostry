@@ -40,6 +40,9 @@ BOSS_ABOUT = ('Roostry\'s organiser: in every room, gets what you write without 
               'keeps the sessions in step.')
 BOSS = 'orchestrator'                 # (where things for the orchestrator wait while nobody holds the role)
 MAX_TEXT = 8000
+LOG = 'hub-logs'                      # (the room where the hub notes what it did: renames, roles. Only the hub writes there -
+                                      #  the user, 2026-12-12: "no one should be able to post on that room (other than the hub)")
+LOG_ONLY = '#%s is written by Roostry only: nobody posts or invites there. Use another room.' % LOG
 
 
 UNCLAIMED = ('this agent is not registered with a person of this Roostry (or its registration was removed). Run '
@@ -106,10 +109,14 @@ class Chat:
         if not self.db.execute("SELECT 1 FROM rooms WHERE name='general'").fetchone():
             self.new_room('user', 'general', 'Everything that concerns every session.', [])
         self.outside = []                     # (the last post's mentions of agents not in that room: not pinged)
-        gid = self.room('general')['id']      # (every agent is in #general - mentions reach only members - except
-        for (a,) in self.db.execute("SELECT agent FROM agents WHERE kind!='user' AND agent NOT IN "   # the removed)
-                                    "(SELECT agent FROM kicked WHERE room=?)", (gid,)).fetchall():
-            self.join(gid, a, caught_up=True)
+        if not self.room(LOG):                # (made here, not by new_room: no greeting from Ami in it)
+            lid = self.db.execute('INSERT INTO rooms (name, topic, kind, created, by) VALUES (?,?,?,?,?)', (
+                LOG, 'What Roostry itself did: new names, who plays Ami. Only Roostry writes here.', 'room', time.time(), 'system')).lastrowid
+            self.join(lid, 'user')
+        for gid in (self.room('general')['id'], self.room(LOG)['id']):   # (every agent is in #general - mentions reach only
+            for (a,) in self.db.execute("SELECT agent FROM agents WHERE kind!='user' AND owner='user' AND agent NOT IN "   #  members - except the removed;
+                                        "(SELECT agent FROM kicked WHERE room=?)", (gid,)).fetchall():              #  the log: to read)
+                self.join(gid, a, caught_up=True)
         self.db.commit()
         try:                                  # hub/data/config.json: the user's choices
             cfg = json.load(open(os.path.join(data, 'config.json')))
@@ -152,10 +159,10 @@ class Chat:
         else:
             self.db.commit()
         if new and owner == 'user':                    # (#general holds the hub's notices of the admin's agents: the
-            g = self.room('general')                   #  admin's and their agents' only - the user, 2026-12-12)
-            if g and not self.is_kicked(g['id'], agent):
-                self.join(g['id'], agent, caught_up=True)
-                self.db.commit()
+            for g in (self.room('general'), self.room(LOG)):   #  admin's and their agents' only - the user, 2026-12-12;
+                if g and not self.is_kicked(g['id'], agent):   #  they are now written to #hub-logs, which those read too)
+                    self.join(g['id'], agent, caught_up=True)
+            self.db.commit()
         if new and getattr(self.hub, 'orch', None):
             self.hub.orch.new_agent(agent)
         return agent
@@ -251,7 +258,7 @@ class Chat:
             except Exception:
                 pass
         if new != old:
-            g = self.room('general')
+            g = self.room(LOG)
             self.post('system', g['id'], '%s is now called %s%s' % (
                 old, new, '' if by == agent else ' (named by the hub after what it works on)' if by == 'system'
                 else ' (renamed by %s)' % ('the user' if by == 'user' else self.pname(by) if self.is_person(by) else self.handle(by))))
@@ -589,8 +596,15 @@ class Chat:
         self.db.commit()
         return mid
 
+    def locked(self, room_id):
+        """the hub's log: read by its members, written by the hub alone"""
+        r = self.db.execute('SELECT name FROM rooms WHERE id=?', (room_id,)).fetchone()
+        return bool(r) and r[0] == LOG
+
     def invite(self, by, room_id, handles):
         """put agents in a room (they are not pinged: someone mentions them when they are needed)"""
+        if self.locked(room_id):
+            return {'ok': False, 'error': LOG_ONLY, 'added': [], 'unknown': []}
         added, unknown = [], []
         have = {a for (a,) in self.db.execute('SELECT agent FROM members WHERE room=?', (room_id,))}
         for h in handles:
@@ -710,7 +724,8 @@ class Chat:
                         'answer': ans})
         return out
 
-    PROTECTED = ('general', 'asks', 'schedules', 'orchestrator', 'overlaps')    # (the hub finds these by name)
+    LOG_ROOM = LOG
+    PROTECTED = ('general', LOG, 'asks', 'schedules', 'orchestrator', 'overlaps')    # (the hub finds these by name)
 
     def edit_room(self, room_id, name=None, topic=None):
         """the user renames a room or changes its description. -> error text or None"""
@@ -846,8 +861,8 @@ class Chat:
         r = self.db.execute('SELECT name FROM rooms WHERE id=?', (room_id,)).fetchone()
         if not r:
             return 'no such room'
-        if r[0] == 'general':
-            return '#general stays: it is where the hub announces things'
+        if r[0] in ('general', LOG):
+            return '#%s stays: the hub needs it' % r[0]
         for mid, text in self.db.execute('SELECT id, text FROM messages WHERE room=?', (room_id,)).fetchall():
             self.db.execute("INSERT INTO msg_fts (msg_fts, rowid, text) VALUES ('delete', ?, ?)", (mid, text))
         self.db.execute('DELETE FROM inbox WHERE msg IN (SELECT id FROM messages WHERE room=?)', (room_id,))
@@ -900,7 +915,7 @@ class Chat:
             members = ['user' if a == mine else self.pname(a) if self.is_person(a) else self.handle(a)   # ('user': the reader, or the reader's owner)
                        for (a,) in self.db.execute('SELECT agent FROM members WHERE room=?', (rid,))]
             out.append({'id': rid, 'name': name, 'topic': topic, 'kind': kind, 'unread': unread, 'member': bool(mem),
-                        'fav': bool(mem and mem[1]),
+                        'fav': bool(mem and mem[1]), 'locked': name == LOG,
                         'members': members, 'last': last})
         pos = dict(self.db.execute('SELECT room, pos FROM room_order WHERE agent=?', (agent,)).fetchall())
         if pos:                                    # (the order its reader gave them by dragging; new rooms come last)
@@ -962,6 +977,8 @@ class Chat:
     def post(self, author, room_id, text):
         """-> (message id, handles pinged, handles nobody answers to)"""
         text = str(text)[:MAX_TEXT]
+        if author != 'system' and self.locked(room_id):        # (whatever the way in: nobody but the hub writes in its log)
+            return None, [], []
         if not self.is_person(author) and author != 'system':
             text = self.bring_files(text)
         kind = 'system' if author == 'system' else ('user' if self.is_person(author) else 'agent')
@@ -1165,6 +1182,8 @@ class Chat:
             if not r:
                 return await reply({'error': '%s. Your rooms: %s' % (
                     NOT_YOURS, ', '.join(x['name'] for x in self.rooms_for(me) if x['kind'] == 'room'))})
+            if self.locked(r['id']):
+                return await reply({'error': LOG_ONLY})
             mid, pinged, unknown = self.post(me, r['id'], msg.get('text') or '')
             await reply({'ok': True, 'id': mid, 'pinged': pinged, 'unknown': unknown, 'outside': self.outside,
                          'maybe': {u: self.suggest(u) for u in unknown if self.suggest(u)}})
@@ -1352,6 +1371,8 @@ class Chat:
                 return web.json_response({'ok': False})
             if not self.is_in(who(req), int(b['room'])):       # (a room this person is not in is not there for them)
                 return web.json_response({'ok': False, 'error': 'no such room'}, status=404)
+            if self.locked(int(b['room'])):
+                return web.json_response({'ok': False, 'error': LOG_ONLY}, status=403)
             mid, pinged, unknown = self.post(who(req), int(b['room']), b['text'])
             return web.json_response({'ok': True, 'id': mid, 'pinged': pinged, 'unknown': unknown, 'outside': self.outside})
 

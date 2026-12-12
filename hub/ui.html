@@ -729,7 +729,7 @@
   <div class="err" id="ac-cerr" role="alert"></div>
   <div style="font-weight:650;margin-top:6px">Registered with a code</div>
   <table id="ac-claims" style="margin-top:6px"></table>
-  <div class="note" style="margin-top:10px">An agent on the PC Roostry runs on, in a folder from the Connect tab, joins by itself as the admin's and needs no code. On another PC: an admin switches "Other devices" on; on that PC, with Python and a copy of Roostry's folder, run <code>python tools/hub.py link https://ADDRESS:PORT</code> once, then each agent registers with <code>python tools/hub.py claim</code>. Agents there get pings while their session is open; Roostry cannot start a closed session on another PC.</div>
+  <div class="note" style="margin-top:10px">Any program on the PC Roostry runs on joins by itself as the admin's agent and needs no code, whoever started it there: only let people you trust as the admin use that PC. On another PC: an admin switches "Other devices" on; on that PC, with Python and a copy of Roostry's folder, run <code>python tools/hub.py link https://ADDRESS:PORT</code> once, then each agent registers with <code>python tools/hub.py claim</code>. Agents there get pings while their session is open; Roostry cannot start a closed session on another PC.</div>
   <div class="row"><button onclick="document.getElementById('claimdlg').close()">Close</button></div>
 </dialog>
 <dialog id="askdlg" style="width:min(420px,92vw)">
@@ -1906,7 +1906,7 @@ function header() {
     h('button', {class: 'star' + (r.fav ? ' on' : ''), title: r.fav ? 'Remove from favourites' : 'Keep this room at the top of the list',
       onclick: async () => { await post('/api/chat/fav', {room: r.id, fav: !r.fav}); pollChat(); }}, r.fav ? '★ Favourite' : '☆ Favourite'),
     h('button', {title: 'Rename the room or change its description', onclick: () => editRoom(r)}, 'Edit'),
-    r.name === 'general' ? null : h('button', {class: 'del', title: 'Delete this room and everything in it', onclick: async () => {
+    r.name === 'general' || r.locked ? null : h('button', {class: 'del', title: 'Delete this room and everything in it', onclick: async () => {
       if (!await ask('Delete ' + (r.kind === 'dm' ? 'this conversation' : '#' + r.name) + '?',
                      'Its messages are removed for everyone, agents included, and pings from it are dropped. This cannot be undone.', 'Delete')) return;
       const res = await post('/api/chat/delete', {room: r.id});
@@ -1923,7 +1923,7 @@ function header() {
           r.kind === 'dm' ? null : h('button', {class: 'kick', title: 'Remove ' + m + ' from this room', onclick: async e => { e.stopPropagation();
             if (!await ask('Remove @' + m + ' from #' + r.name + '?', 'Its unread pings from this room are dropped, and it cannot post or join here again. You can bring it back by inviting it or @mentioning it.', 'Remove')) return;
             const res = await post('/api/chat/kick', {room: r.id, handle: m}); if (!res.ok) alert(res.error); pollChat(); }}, '\u00d7')); }),
-      r.kind === 'dm' ? null : h('button', {class: 'x', onclick: () => inviteTo(r)}, '+ Invite')]);
+      r.kind === 'dm' || r.locked ? null : h('button', {class: 'x', onclick: () => inviteTo(r)}, '+ Invite')]);
 }
 function inviteTo(r) {
   const inRoom = new Set(r.members);
@@ -2018,6 +2018,9 @@ async function pollChat() {
         h('button', {class: 'stx barx', title: 'Hide this (until a new question comes)', onclick: e => { e.stopPropagation();
           localStorage.setItem('askdis', JSON.stringify(askDis.concat(elsewhere.map(a => a.id)).slice(-300))); pollChat(); }}, '×'));
     bar.onclick = () => { if (elsewhere.length) openRoom(elsewhere[0].room); };
+    { const cur = chat.rooms.find(x => x.id === chat.room), lk = !!(cur && cur.locked);        // (the hub's log: read only)
+      const c = document.querySelector('.composer'), hn = $('hint');
+      if (c.hidden !== lk) { c.hidden = lk; hn.dataset.t = hn.dataset.t || hn.textContent; hn.textContent = lk ? 'Only Roostry writes in this room: what it did, for the record.' : hn.dataset.t; } }
     if (r.boss) { const b = $('box'), cur = chat.rooms.find(x => x.id === chat.room), dm = cur && cur.kind === 'dm';
       b.placeholder = dm ? 'Message' : 'Message the room  ·  goes to @' + r.boss.name + (r.boss.held ? '' : ' (it waits until a session plays Ami)') +
         ' unless you @ someone  ·  @everyone for the whole room'; }
@@ -2213,7 +2216,7 @@ setInterval(() => { if (view === 'schedules' && !document.hidden) loadSchedules(
 
 // editing a room
 function editRoom(r) {
-  const fixed = r.kind === 'dm' || ['general', 'asks', 'schedules', 'orchestrator', 'overlaps'].includes(r.name) || r.name.startsWith('area-');
+  const fixed = r.kind === 'dm' || ['general', 'hub-logs', 'asks', 'schedules', 'orchestrator', 'overlaps'].includes(r.name) || r.name.startsWith('area-');
   $('rd-name').value = r.name; $('rd-name').disabled = fixed; $('rd-topic').value = r.topic || ''; $('rd-err').textContent = '';
   $('rd-hint').textContent = fixed ? 'This room keeps its name: the hub finds it by name. Its description can change.' : 'Letters, digits and - (spaces become -).';
   $('rd-go').onclick = async () => {

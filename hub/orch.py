@@ -524,7 +524,7 @@ class Orch:
         was = chat.handle(me)
         name = chat.take_role(me, old)
         if old != me:
-            chat.post('system', chat.room('general')['id'], '%s is the orchestrator now and goes by @%s: it sits in '
+            chat.post('system', chat.room(chat.LOG_ROOM)['id'], '%s is the orchestrator now and goes by @%s: it sits in '
                       'every room, and what the user writes without pinging anyone goes to it' % (was, name))
         self.db.commit()
 

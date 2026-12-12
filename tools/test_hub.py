@@ -226,9 +226,17 @@ check('the renamed agent sees its name', 'you are @keys-locks' in out, out)
 st, body = http('/api/chat')
 dms = [r['name'] for r in json.loads(body)['rooms'] if r['kind'] == 'dm']
 check('direct-message rooms follow the new names', any('villagers' in n and 'keys-locks' in n for n in dms), dms)
-out = hub(B, 'read', 'general')
-check('the room is told about a rename', 'aaaaaaaa is now called villagers' in out
+out = hub(B, 'read', 'hub-logs')
+check('the hub\'s log is told about a rename', 'aaaaaaaa is now called villagers' in out
       and 'renamed by the user' in out, out)
+out = hub(B, 'say', 'hub-logs', 'may I write here?')
+check('nobody but the hub writes in its log: not an agent', 'written by Roostry only' in out and 'may I write here' not in hub(B, 'read', 'hub-logs'), out)
+lg = [r for r in json.loads(http('/api/chat')[1])['rooms'] if r['name'] == 'hub-logs'][0]
+st_, body_ = http('/api/chat/send', {'room': lg['id'], 'text': 'nor the user'}, {'X-Hub': '1'})
+check('... nor the user', st_ == 403 and 'written by Roostry only' in str(body_) and lg.get('locked') and 'nor the user' not in hub(B, 'read', 'hub-logs'), (st_, body_))
+st_, body_ = http('/api/chat/invite', {'room': lg['id'], 'invite': ['cccccccc']}, {'X-Hub': '1'})
+check('... and nobody is invited into it', 'written by Roostry only' in str(body_), (st_, body_))
+check('... #general no longer carries the notice', 'is now called' not in hub(B, 'read', 'general'))
 hub(A, 'say', 'general', 'written as villagers')            # a second name: what is on record follows it at once
 hub(A, 'name', 'townsfolk')
 st, body = http('/api/chat')
@@ -240,7 +248,7 @@ check('... and earlier @mentions of it read as the new name',
       any('@townsfolk by the new name' in m['text'] for m in msgs) and not any('@villagers' in m['text'] for m in msgs),
       [m['text'] for m in msgs][-6:])
 check('... the hub\'s own line about the rename keeps both names',
-      any(m['text'].startswith('villagers is now called townsfolk') for m in msgs))
+      any(m['text'].startswith('villagers is now called townsfolk') for m in json.loads(http('/api/chat?room=%d' % lg['id'])[1])['messages']))
 out = hub(B, 'say', 'general', '@villagers by the name it gave up')
 check('a name an agent gave up still pings it', 'pinged townsfolk' in out and 'nobody answers' not in out, out)
 check('... and reads as its name today', '@townsfolk by the name it gave up' in hub(B, 'read', 'general'))

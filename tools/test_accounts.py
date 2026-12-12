@@ -255,7 +255,8 @@ s, b, *_ = http('/api/chat/new', {'name': 'sams-room', 'topic': 'private to sam'
 sroom = b.get('id')
 check('a person who is not the admin sees only the rooms they are in', sorted(rooms_of(kim)) == [] and 'sams-room' in rooms_of(sam), sorted(rooms_of(kim)))
 check('#general, where the hub notes what the admin\'s agents do, is the admin\'s: not another person\'s, nor their agents\'',
-      'general' in rooms_of(sam) and 'general' not in cli('kkkkkkkk-acct', 'rooms', key=key) and 'general' in cli('bbbbbbbb-acct', 'rooms'), cli('kkkkkkkk-acct', 'rooms', key=key)[:300])
+      'general' in rooms_of(sam) and 'hub-logs' in rooms_of(sam) and 'hub-logs' not in rooms_of(kim) and 'hub-logs' not in cli('kkkkkkkk-acct', 'rooms', key=key)
+      and 'general' not in cli('kkkkkkkk-acct', 'rooms', key=key) and 'general' in cli('bbbbbbbb-acct', 'rooms'), cli('kkkkkkkk-acct', 'rooms', key=key)[:300])
 s, b, *_ = http('/api/chat/new', {'name': 'commons', 'topic': 'both people and their agents', 'invite': ['kim', 'bbbbbbbb', 'kkkkkkkk']}, cookie=sam)
 gen = b.get('id')
 s, b, *_ = http('/api/chat/send', {'room': sroom, 'text': 'let me in'}, cookie=kim)
