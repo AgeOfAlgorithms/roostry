@@ -559,6 +559,48 @@ check('a folder on that PC gets the hooks without a Roostry window there',
       os.path.exists(st_file) and all(e in json.load(open(st_file))['hooks'] for e in ('SessionStart', 'UserPromptSubmit', 'Stop')), out[:300])
 out = far('rrrrrrrr-acct', 'unlink', linked=True)
 check('unlink forgets the link and the key', not os.path.exists(os.path.join(FAR_HOME, 'server.json')), out)
+
+# ---- the server queue: a command sent from another PC runs on the hub's PC, for the people an admin allows
+def far_run(*args, k=None):
+    env = dict(BASE, CLAUDE_CODE_SESSION_ID='rrrrrrrr-acct', ROOSTRY_HOME=FAR_HOME, TURN_PORT='1', ROOSTRY_SERVER=URL,
+               ROOSTRY_FINGERPRINT=net['fingerprint'], ROOSTRY_KEY=k or key)
+    r = subprocess.run([PY, os.path.join(HERE, 'turn.py'), 'run', '--server', '--excl', 'none'] + list(args), env=env,
+                       capture_output=True, text=True, timeout=120)
+    return r.returncode, r.stdout + r.stderr
+
+
+JOB = '"%s" -c "import os, sys; print(\'ran in\', os.path.basename(os.getcwd())); sys.exit(7)"' % PY
+code, out = far_run('--what', 'a server job', '--', JOB)
+check('a person\'s agents cannot run commands on the server unless an admin allowed that person',
+      code == 2 and 'may not run jobs on the server' in out and not os.path.exists(os.path.join(TMP, 'jobs')), (code, out[:300]))
+kim_id = [p['id'] for p in http('/api/auth/state', cookie=sam)[1]['people'] if p['name'] == 'kim'][0]
+s, b, *_ = http('/api/auth/person', {'id': kim_id, 'may_run': True}, cookie=kim)
+check('... which a person cannot do for themselves', s == 403 and far_run('--', JOB)[0] == 2, (s, b))
+s, b, *_ = http('/api/auth/person', {'id': kim_id, 'may_run': True}, cookie=sam)
+check('the admin allows a person, without closing their account', s == 200 and http('/api/chat', cookie=kim)[0] == 200, (s, b))
+code, out = far_run('--what', 'a server job', '--', JOB)
+check('then the command runs on the server, in that person\'s folder; its output and exit code come back',
+      code == 7 and 'ran in kim' in out, (code, out[:400]))
+hist = http('/api/state', cookie=sam)[1]['history']
+check('... through the server\'s queue, shown as that person\'s', any('for kim: a server job' in (t.get('what') or '') for t in hist),
+      [(t.get('label'), t.get('what')) for t in hist][:5])
+check('... and logged with who sent it', 'server job for kim' in open(os.path.join(TMP, 'hub.log'), encoding='utf-8', errors='replace').read())
+code, out = far_run('--', JOB, k='rk_not-a-key')
+check('a server job needs a valid device key', code == 2 and 'device key is not valid' in out, (code, out[:300]))
+http('/api/auth/person', {'id': kim_id, 'may_run': False}, cookie=sam)
+check('the admin can take it back', far_run('--', JOB)[0] == 2)
+s, b, *_ = http('/api/auth/key', {'label': 'the admin\'s laptop'}, cookie=sam)
+code, out = far_run('--', JOB, k=b.get('key'))
+check('the admin\'s own agents on another PC may', code == 7 and 'ran in sam' in out, (code, out[:300]))
+slow = subprocess.Popen([PY, os.path.join(HERE, 'turn.py'), 'run', '--server', '--excl', 'none', '--what', 'a long one', '--',
+                         '"%s" -c "import time; time.sleep(90)"' % PY], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        env=dict(BASE, CLAUDE_CODE_SESSION_ID='rrrrrrrr-acct', ROOSTRY_HOME=FAR_HOME, TURN_PORT='1', ROOSTRY_SERVER=URL,
+                                 ROOSTRY_FINGERPRINT=net['fingerprint'], ROOSTRY_KEY=b.get('key')))
+running = lambda: [t.get('what') for t in http('/api/state', cookie=sam)[1]['running']]
+check('a job that takes a while shows as running on the server', wait_for(lambda: any('a long one' in (w or '') for w in running())), running())
+slow.kill()
+check('... and is stopped when its sender goes away', wait_for(lambda: not running()), running())
+
 http('/api/auth/key/revoke', {'id': kid}, cookie=kim)
 out = far('rrrrrrrr-acct', 'who')
 check('a revoked key ends that PC\'s access', 'device key is not valid' in out, out[:300])

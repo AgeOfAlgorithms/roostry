@@ -42,6 +42,7 @@ import adapters  # noqa: E402
 import accounts  # noqa: E402
 import network  # noqa: E402
 import ami_server  # noqa: E402
+import jobs  # noqa: E402
 
 CLAUDE_HOME = os.environ.get('HUB_CLAUDE_HOME') or os.path.join(os.path.expanduser('~'), '.claude')   # (Claude Code's sessions, transcripts, skills)
 
@@ -336,6 +337,7 @@ class Hub:
             if 'exe' not in [r[1] for r in self.db.execute('PRAGMA table_info(%s)' % table)]:
                 self.db.execute('ALTER TABLE %s ADD COLUMN exe TEXT' % table)
         self.db.commit()
+        self.jobs = jobs.Jobs(self, DATA, PORT, log)                 # (the server queue: commands sent from other PCs)
         self.net = network.Network(DATA, HTTP + 1, log)              # (other devices: https, when an admin switches it on)
         self.accounts = accounts.Accounts(self.db)
         self.accounts.net = self.net                   # (Server mode: people and sign-in; idle in Local mode)
@@ -820,7 +822,7 @@ def make_app(hub):
     app = web.Application(client_max_size=110 * 1024 * 1024, middlewares=[hub.accounts.middleware])
     app.router.add_static('/vendor', os.path.join(HERE, 'vendor'))
     app.add_routes([web.get('/', page), web.get('/favicon.ico', icon), web.get('/api/state', state),
-                    web.get('/api/exeicon', exe_icon), web.post('/api/cancel', cancel), web.post('/api/agent', agent)] + hub.accounts.routes(os.path.join(HERE, 'account.html')) + hub.chat.routes() + hub.folders.routes() + hub.orch.routes() + hub.sched.routes())
+                    web.get('/api/exeicon', exe_icon), web.post('/api/cancel', cancel), web.post('/api/agent', agent)] + hub.jobs.routes() + hub.accounts.routes(os.path.join(HERE, 'account.html')) + hub.chat.routes() + hub.folders.routes() + hub.orch.routes() + hub.sched.routes())
     return app
 
 

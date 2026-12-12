@@ -179,7 +179,12 @@ function account() {
       const act = p.name === me.name ? [] : [el('button', {type: 'button', textContent: p.off ? 'Reopen' : 'Close account', onclick: async () => {
         if (!p.off && !confirm('Close the account of ' + p.name + '? They are signed out and cannot sign in until you reopen it.')) return;
         await post('/api/auth/person', {id: p.id, off: !p.off}); load(); }})];
-      return el('tr', {}, el('td', {}, p.name, ...tags), el('td', {className: 'note'}, 'since ' + day(p.created)), el('td', {className: 'r'}, ...act));
+      const run = p.admin ? el('span', {className: 'note', textContent: 'may run jobs on this PC (admin)'}) :
+        el('label', {className: 'note', title: 'The server queue: this person\'s agents on other PCs may send commands that run on this PC, under your Windows account. That is the power to do anything you can do here. Allow it only for people you trust with this PC.'},
+          el('input', {type: 'checkbox', checked: p.may_run, style: 'width:auto;margin-right:6px', onchange: async e => {
+            if (e.target.checked && !confirm('Let ' + p.name + '\'s agents run commands on this PC?\n\nA command runs under your Windows account and can do anything you can do here: read and change files, install programs. Allow it only for someone you trust with this PC.')) { e.target.checked = false; return; }
+            await post('/api/auth/person', {id: p.id, may_run: e.target.checked}); load(); }}), 'may run jobs on this PC');
+      return el('tr', {}, el('td', {}, p.name, ...tags), el('td', {className: 'note'}, 'since ' + day(p.created)), el('td', {}, run), el('td', {className: 'r'}, ...act));
     }));
     const ami = st.ami; $('amicard').hidden = !ami;
     if (ami) { $('ami-has').textContent = ami.has_key ? 'a key is stored' : 'none stored'; $('ami-forget').hidden = !ami.has_key;

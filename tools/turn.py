@@ -17,6 +17,9 @@
                      and uses what the last runs of the same kind really took
     --kind NAME      what kind of run this is, for those measurements (default: the text before ":" in --what)
     --game NAME      a label kept with the task (the window shows the icon of the program the task ran)
+    --server         on a PC linked to a Roostry server (python tools/hub.py link): send the command to the server and
+                     run it there, in the server's queue, instead of on this PC. Its output comes back here. An admin
+                     of that Roostry must have allowed your account to run jobs on the server.
 
 Launch `run` as a background command: the wait can be long, and the session is re-invoked when it ends. One ticket
 per agent (a Claude session; its subagents count as the same agent). The command gets TEARDOWN_TURN in its
@@ -162,14 +165,14 @@ def tls(url, pin=None, timeout=5.0):
     return s, host, port, seen
 
 
-def remote(msg, timeout=5.0, srv=None):
+def remote(msg, timeout=5.0, srv=None, path='/api/agent'):
     """one chat message to the linked server -> (socket, Lines) with the answer lines to come"""
     srv = srv or SERVER
     s, host, port, _ = tls(srv['url'], srv.get('fingerprint') or None)
     s.settimeout(timeout)
     body = json.dumps(dict(msg, key=srv.get('key'))).encode()
-    s.sendall(('POST /api/agent HTTP/1.0\r\nHost: %s:%d\r\nContent-Type: application/json\r\nX-Hub: 1\r\n'
-               'Content-Length: %d\r\n\r\n' % (host, port, len(body))).encode() + body)
+    s.sendall(('POST %s HTTP/1.0\r\nHost: %s:%d\r\nContent-Type: application/json\r\nX-Hub: 1\r\n'
+               'Content-Length: %d\r\n\r\n' % (path, host, port, len(body))).encode() + body)
     f, head, t0 = Lines(s), [], time.time()
     while True:                                                # (the answer's head, up to the empty line)
         line = f.get()
@@ -241,7 +244,7 @@ def identity():
     else:
         project = os.path.basename(cwd)
     sid = os.environ.get('CLAUDE_CODE_SESSION_ID', '')
-    return (sid or 'cwd:' + project), ('%s/%s' % (project, sid[:8]) if sid else project)
+    return (sid or 'cwd:' + project), os.environ.get('TURN_LABEL') or ('%s/%s' % (project, sid[:8]) if sid else project)
 
 
 def kill_tree(p):
@@ -290,10 +293,54 @@ def cmd_hello(argv):
     return 0
 
 
+def run_on_server(o, cmd):
+    """the server queue: the command runs on the Roostry server this PC is linked to; its output comes back here"""
+    if not SERVER:
+        sys.exit('turn: --server sends the command to a Roostry server on another PC, and this PC is not linked to one '
+                 '(python tools/hub.py link). On the server itself, leave --server out.')
+    agent, label = identity()
+    msg = {'agent': agent, 'label': label, 'cmd': cmd[0] if len(cmd) == 1 else subprocess.list2cmdline(cmd)}
+    msg.update({k: v for k, v in o.items() if v is not None and k in ('what', 'minutes', 'wait', 'cpu', 'ram', 'vram', 'excl', 'kind')})
+    try:
+        s, f = remote(msg, 30.0, path='/api/job')
+    except Refused as e:
+        print('turn: not run - %s' % e, flush=True)
+        return 2
+    except OSError:
+        print('turn: not run - no answer from the Roostry server at %s' % SERVER['url'], flush=True)
+        return 2
+    code = None
+    try:
+        while code is None:
+            line = f.get()
+            if line is None:
+                continue
+            if not line:
+                break
+            m = json.loads(line)
+            if 'out' in m:
+                sys.stdout.write(m['out'])
+                sys.stdout.flush()
+            if 'exit' in m:
+                code = m['exit']
+    except KeyboardInterrupt:                                  # (the server stops the job when this goes away)
+        code = 130
+    finally:
+        s.close()
+    if code is None:
+        print('turn: the connection to the server ended before the job did; the server stops a job whose sender is gone', flush=True)
+        return 2
+    return code
+
+
 def cmd_run(argv):
     o = {'minutes': CAP_DEFAULT / 60, 'wait': 60.0, 'what': None, 'game': None, 'kind': None, 'excl': None,
          'cpu': None, 'ram': None, 'vram': None}
+    far = False
     while argv and argv[0] != '--':
+        if argv[0] == '--server':
+            far, argv = True, argv[1:]
+            continue
         k = argv[0][2:] if argv[0].startswith('--') else ''
         if k in o and len(argv) > 1:
             o[k] = float(argv[1]) if k in ('minutes', 'wait', 'cpu', 'ram', 'vram') else argv[1]
@@ -303,6 +350,12 @@ def cmd_run(argv):
     cmd = argv[1:]
     if not cmd:
         sys.exit('turn: no command after --')
+    if far:
+        if '--minutes' not in sys.argv:                          # (only what was asked for goes along)
+            o['minutes'] = None
+        if '--wait' not in sys.argv:
+            o['wait'] = None
+        return run_on_server(o, cmd)
     shell = len(cmd) == 1
     if os.environ.get('TEARDOWN_TURN'):                       # already inside a turn
         return subprocess.call(cmd[0] if shell else cmd, shell=shell)

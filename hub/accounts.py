@@ -30,7 +30,7 @@ N, R, P = 2 ** 15, 8, 1              # scrypt cost (about 0.1 s and 32 MB a try)
 NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.\-]{1,31}$')
 RESERVED = {'user', 'system', 'hub', 'orchestrator', 'admin', 'everyone', 'here', 'all'}
 MIN_PW, MAX_PW = 10, 256
-OPEN = ('/login', '/favicon.ico', '/logo.svg', '/api/up', '/api/agent', '/api/auth/state', '/api/auth/login', '/api/auth/signup')   # (no session needed)
+OPEN = ('/login', '/favicon.ico', '/logo.svg', '/api/up', '/api/agent', '/api/job', '/api/auth/state', '/api/auth/login', '/api/auth/signup')   # (no session needed)
 LOCAL = ('127.0.0.1', '::1')
 MAX_PIC = 1024 * 1024                # a profile picture (the page shrinks it to 256 px first)
 PIC_KINDS = ((b'\x89PNG\r\n\x1a\n', 'image/png'), (b'\xff\xd8\xff', 'image/jpeg'), (b'RIFF', 'image/webp'))
@@ -86,7 +86,7 @@ class Accounts:
             CREATE TABLE IF NOT EXISTS device_keys (id INTEGER PRIMARY KEY AUTOINCREMENT, person INT, key TEXT UNIQUE,
                 label TEXT, created REAL, last REAL, revoked REAL);
         ''')
-        for col in ('pic BLOB', 'pic_kind TEXT', 'pic_at REAL'):      # (the person's own picture)
+        for col in ('pic BLOB', 'pic_kind TEXT', 'pic_at REAL', 'may_run INT'):   # (the person's own picture; may they run jobs on this PC)
             try:
                 db.execute('ALTER TABLE people ADD COLUMN ' + col)
             except Exception:
@@ -96,8 +96,8 @@ class Accounts:
     # ------------------------------------------------------------------------------------------------- people
 
     def person(self, pid):
-        r = self.db.execute('SELECT id, name, admin, created, off FROM people WHERE id=?', (pid,)).fetchone()
-        return r and {'id': r[0], 'name': r[1], 'admin': bool(r[2]), 'created': r[3], 'off': bool(r[4])}
+        r = self.db.execute('SELECT id, name, admin, created, off, may_run FROM people WHERE id=?', (pid,)).fetchone()
+        return r and {'id': r[0], 'name': r[1], 'admin': bool(r[2]), 'created': r[3], 'off': bool(r[4]), 'may_run': bool(r[5])}
 
     def participant(self, person):
         """the id a person has in rooms: 'user' for the first account (whose hub and data this was before there
@@ -222,6 +222,13 @@ class Accounts:
         self.db.execute('UPDATE people SET off=? WHERE id=?', (time.time() if off else None, pid))
         if off:
             self.db.execute('DELETE FROM signins WHERE person=?', (pid,))
+        self.db.commit()
+
+    def set_may_run(self, by, pid, on):
+        """an admin lets a person's agents run jobs on this PC (the server queue), or takes that back"""
+        if not (self.person(by) or {}).get('admin'):
+            raise Refused('Only an admin can do that.')
+        self.db.execute('UPDATE people SET may_run=? WHERE id=?', (1 if on else 0, pid))
         self.db.commit()
 
     # ---------------------------------------------------------------------------------------------- signing in
@@ -472,7 +479,10 @@ class Accounts:
         async def person_off(req):
             b = await req.json()
             try:
-                self.set_off(req['person']['id'], int(b.get('id') or 0), bool(b.get('off')))
+                if 'may_run' in b:
+                    self.set_may_run(req['person']['id'], int(b.get('id') or 0), bool(b['may_run']))
+                if 'off' in b or 'may_run' not in b:
+                    self.set_off(req['person']['id'], int(b.get('id') or 0), bool(b.get('off')))
             except Refused as e:
                 return no(e, 403)
             return web.json_response({'ok': True})
