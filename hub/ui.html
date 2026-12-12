@@ -1710,7 +1710,9 @@ function openRoom(id) {
   chat.room = id; chat.last = 0; chat.prev = null; chat.searching = false; chat.loaded = false; pinBottom = true;
   localStorage.setItem('room', id);
   $('msgs').replaceChildren();
-  last.side = null; sidebar(); header(); pollChat(); $('box').focus();
+  last.side = null; sidebar(); header();
+  if (pollCtl) pollCtl.abort();                      // (a poll under way asked about the room before: its answer is dropped,
+  polling = false; pollChat(); $('box').focus();     //  and this room is asked for now, not at the next tick)
 }
 async function doSearch(q) {
   const r = await (await fetch('/api/chat/search?q=' + encodeURIComponent(q))).json();
@@ -1718,14 +1720,16 @@ async function doSearch(q) {
   $('msgs').replaceChildren(...(r.messages.length ? r.messages.map(m => renderMsg(m, m.room_name)) :
     [h('div', {class: 'hint', style: 'padding:14px 0'}, 'Nothing found for “' + q + '”.')]));
 }
-let polling = false;
+let polling = false, pollSeq = 0, pollCtl = null;
 async function pollChat() {
   if (polling) return;
   polling = true;
+  const seq = ++pollSeq, ctl = pollCtl = new AbortController();
   try {
     const seen = view === 'chat' && !document.hidden && !chat.searching ? 1 : 0;
     const r = await (await fetch('/api/chat?room=' + (chat.room || '') + '&after=' + chat.last + '&seen=' + seen,
-                                 {cache: 'no-store'})).json();
+                                 {cache: 'no-store', signal: ctl.signal})).json();
+    if (seq !== pollSeq) return;                       // (another room was opened meanwhile: that poll has taken over)
     const renamed = r.agents.some(a => chat.names && chat.names[a.id] && chat.names[a.id] !== a.handle);   // (a new name:
     chat.names = Object.fromEntries(r.agents.map(a => [a.id, a.handle]));         //  the messages on screen follow at once)
     chat.rooms = r.rooms; chat.agents = r.agents; chat.asks = r.asks || []; refreshPics();
@@ -1776,7 +1780,7 @@ async function pollChat() {
     }
     sidebar(); header();
   } catch (e) { /* the banner already says the hub is away */ }
-  polling = false;
+  if (seq === pollSeq) polling = false;
 }
 
 // the room list's width: drag the bar between it and the room (kept in localStorage; double-click resets)
