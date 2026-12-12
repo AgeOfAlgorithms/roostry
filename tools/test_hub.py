@@ -19,7 +19,7 @@ ROOT = os.path.dirname(HERE)
 HUBCLI = os.path.join(HERE, 'hub.py')
 TMP = tempfile.mkdtemp(prefix='hubtest')
 PORT = int(os.environ.get('HUB_TEST_PORT', 47965))        # (another port: two checkouts can test at once)
-BASE = dict(os.environ, TURN_TEST='1', TURN_PORT=str(PORT), TURN_DIR=TMP,   # (an empty Claude home: the real
+BASE = dict(os.environ, TURN_TEST='1', TURN_PORT=str(PORT), TURN_DIR=TMP, ROOSTRY_HOME=os.path.join(TMP, 'nohome'),   # (an empty Claude home: the real
             HUB_CLAUDE_HOME=os.path.join(TMP, 'claude'))                   #  transcripts would add real sessions)
 os.makedirs(os.path.join(TMP, 'claude', 'skills', 'voxel-assets'))            # (one skill for the skills index)
 open(os.path.join(TMP, 'claude', 'skills', 'voxel-assets', 'SKILL.md'), 'w').write(

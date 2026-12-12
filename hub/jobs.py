@@ -8,7 +8,8 @@ the same queue, so it waits its turn among this PC's own runs, is measured, capp
 Rules it runs under:
   - Running a command here is the power to do anything this PC's OS user can. So it is not every account's: an
     admin's agents may, and the people an admin allows one by one on the account page. Nobody else.
-  - It needs a valid device key, like everything from another PC (POST /api/job on the https listener).
+  - It needs the credential of an agent its person has claimed, like everything from another PC (POST /api/job on
+    the https listener).
   - Each job runs in its person's own folder, <data>/jobs/<name>, is logged with who sent it, and shows in the queue
     as that person's.
   - When the sender goes away, the job is stopped.
@@ -56,10 +57,11 @@ class Jobs:
                 msg = json.loads(await req.read())
             except ValueError:
                 msg = None
-            person = self.hub.accounts.owner_of_key(msg.get('key')) if isinstance(msg, dict) else None
-            if not person:
-                return web.json_response({'error': "this PC's device key is not valid (revoked, or its account is closed): "
-                                                   "make a new one on Roostry's account page and link again"}, status=403)
+            got = self.hub.accounts.owner_of_key(msg.get('key')) if isinstance(msg, dict) else None
+            if not got or got[1] != str(msg.get('agent') or '?')[:80]:
+                return web.json_response({'error': 'this agent is not registered with a person of this Roostry: run '
+                                                   '`python tools/hub.py claim` and show the user the code'}, status=403)
+            person = got[0]
             if not self.may(person):
                 return web.json_response({'error': 'your account may not run jobs on the server: an admin of this Roostry '
                                                    'allows that per person, on the account page'}, status=403)

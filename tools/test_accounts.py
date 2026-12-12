@@ -1,9 +1,11 @@
 #!/usr/bin/env python
-"""test_accounts.py - Server mode (people, sign-in, invitations, device keys) against a throwaway hub.
+"""test_accounts.py - Server mode (people, sign-in, invitations, agents claimed by code) against a throwaway hub.
 
     python tools/test_accounts.py
 """
 import atexit
+import hashlib
+import re
 import json
 import os
 import sqlite3
@@ -20,7 +22,7 @@ HUBCLI = os.path.join(HERE, 'hub.py')
 TMP = tempfile.mkdtemp(prefix='hubacct')
 PORT = 47975
 BASE = dict(os.environ, TURN_TEST='1', TURN_PORT=str(PORT), TURN_DIR=TMP, HUB_CLAUDE_HOME=os.path.join(TMP, 'claude'),
-            ROOSTRY_NET_HOST='127.0.0.1', ROOSTRY_AMI_FAKE='ssssssss')   # (a stand-in for the model API)       # (the https port of the test never opens to the network)
+            ROOSTRY_NET_HOST='127.0.0.1', ROOSTRY_AMI_FAKE='ssssssss', ROOSTRY_HOME=os.path.join(TMP, 'nohome'))   # (a stand-in for the model API)       # (the https port of the test never opens to the network)
 for k in ('HUB_AGENT', 'HUB_SESSION', 'HUB_HARNESS', 'ROOSTRY_SESSION'):
     BASE.pop(k, None)
 os.makedirs(os.path.join(TMP, 'claude'))
@@ -172,21 +174,56 @@ check('signing out ends that session only', s == 200 and s2 == 401 and s3 == 200
 s, b, *_ = http('/api/state', cookie='made-up-token')
 check('a made-up session token is nobody', s == 401, s)
 
-# ---- device keys
-s, b, *_ = http('/api/auth/key', {'label': 'office desktop'}, cookie=kim)
-key, kid = b.get('key'), b.get('id')
-check('a person makes a device key', s == 200 and str(key).startswith('rk_'), b)
-s, b, *_ = http('/api/auth/state', cookie=kim)
-check('... listed by its label, without the key', [k['label'] for k in b.get('keys', [])] == ['office desktop'] and key not in json.dumps(b), b)
-check('the key is kept only as a hash', key not in [r[0] for r in db.execute('SELECT key FROM device_keys')])
-
-
-def cli(agent, *args, key=None):
+def cli(agent, *args, key=None, home=None):
     env = dict(BASE, CLAUDE_CODE_SESSION_ID=agent)
     if key:
         env['ROOSTRY_KEY'] = key
+    if home:
+        env['ROOSTRY_HOME'] = home
     r = subprocess.run([PY, HUBCLI] + list(args), env=env, capture_output=True, text=True, timeout=60)
     return r.stdout + r.stderr
+
+
+def code_of(out):
+    m = re.search(r'CODE:\s+(\d{3}) (\d{3})', out)
+    return m.group(1) + m.group(2) if m else None
+
+
+def cred_of(agent, home):
+    f = os.path.join(home, 'agents', hashlib.sha256(agent.encode()).hexdigest()[:24] + '.json')
+    return json.load(open(f))['token'] if os.path.exists(f) else None
+
+
+# ---- whose agent is it: the agent shows a code, its person types it in (once per agent)
+HOME1 = os.path.join(TMP, 'home')                      # (where "this PC's" agents keep what they got)
+out = cli('kkkkkkkk-acct', 'claim', '--no-wait', home=HOME1)
+code, key = code_of(out), cred_of('kkkkkkkk-acct', HOME1)
+check('an agent asks for a code to show its person', bool(code) and str(key).startswith('ra_'), out[:300])
+out = cli('kkkkkkkk-acct', 'who', key=key)
+check('until the code is typed in, the agent sees nothing and is not listed',
+      'has not been typed in yet' in out and db.execute("SELECT 1 FROM agents WHERE agent='kkkkkkkk-acct'").fetchone() is None, out[:300])
+s, b, *_ = http('/api/auth/claim/look', {'code': code})
+check('typing a code needs a signed-in person', s in (401, 404), (s, b))
+s, b, *_ = http('/api/auth/claim/look', {'code': '000000' if code != '000000' else '111111'}, cookie=kim)
+check('a wrong code finds nothing', s == 400 and 'No agent is waiting' in b.get('error', ''), (s, b))
+s, b, *_ = http('/api/auth/claim/look', {'code': code[:3] + ' ' + code[3:]}, cookie=kim)
+shown = b.get('agent') or {}
+check('the person is shown what they are about to claim: program, folder, machine, where it came from',
+      s == 200 and shown.get('harness') == 'claude-code' and shown.get('folder') and shown.get('machine') and shown.get('addr') == 'this PC', b)
+check('... and looking claims nothing', 'has not been typed in yet' in cli('kkkkkkkk-acct', 'who', key=key))
+s, b, *_ = http('/api/auth/claim', {'code': code}, cookie=kim)
+check('the person confirms', s == 200 and b.get('ok'), (s, b))
+s, b, *_ = http('/api/auth/claim', {'code': code}, cookie=lee)
+check('a code works once', s == 400, (s, b))
+s, b, *_ = http('/api/auth/state', cookie=kim)
+kid = (b.get('claims') or [{}])[0].get('id')
+check('the agent is listed on its person\'s account page, without its credential', len(b.get('claims', [])) == 1 and key not in json.dumps(b), b)
+check('the credential is kept only as a hash', key not in [r[0] for r in db.execute('SELECT token FROM claims')])
+out = cli('kkkkkkkk-acct', 'claim', '--no-wait', home=HOME1)
+check('an agent that is registered does not ask again', 'already registered' in out and 'kim' in out, out[:300])
+for _ in range(6):
+    s, b, *_ = http('/api/auth/claim/look', {'code': '999999'}, cookie=lee)
+check('guessing codes is slowed', s == 400 and 'Wait' in b.get('error', ''), b)
 
 
 def owner_of(agent):
@@ -196,18 +233,18 @@ def owner_of(agent):
 
 # ---- whose agent is it
 out = cli('bbbbbbbb-acct', 'who')
-check('an agent on the hub\'s own PC, without a key, is the first person\'s', 'you are @' in out and owner_of('bbbbbbbb-acct') == 'user', (out[:200], owner_of('bbbbbbbb-acct')))
+check('an agent on the hub\'s own PC that never registered is the first person\'s', 'you are @' in out and owner_of('bbbbbbbb-acct') == 'user', (out[:200], owner_of('bbbbbbbb-acct')))
 out = cli('kkkkkkkk-acct', 'who', key=key)
-check('an agent that comes with a person\'s device key is that person\'s', 'you are @' in out and owner_of('kkkkkkkk-acct') == KIM, (out[:200], owner_of('kkkkkkkk-acct')))
+check('an agent a person claimed is that person\'s', 'you are @' in out and owner_of('kkkkkkkk-acct') == KIM, (out[:200], owner_of('kkkkkkkk-acct')))
 s, b, *_ = http('/api/chat', cookie=sam)
 ag = {a['id']: a for a in b.get('agents', [])}
 check('... and the window names the owner', ag.get('kkkkkkkk-acct', {}).get('owner_name') == 'kim' and ag.get('bbbbbbbb-acct', {}).get('owner_name') == 'sam', {k: v.get('owner_name') for k, v in ag.items()})
 out = cli('bbbbbbbb-acct', 'who', key=key)
-check('a key cannot take over another person\'s agent', 'another person' in out and owner_of('bbbbbbbb-acct') == 'user', out[:300])
+check('its credential cannot be used to speak as another agent', 'another agent' in out and owner_of('bbbbbbbb-acct') == 'user', out[:300])
 out = cli('kkkkkkkk-acct', 'who')
-check('... nor can a call without the key speak as an agent that has one', 'another person' in out, out[:300])
-out = cli('cccccccc-acct', 'who', key='rk_made-up-key')
-check('a made-up key is refused, and registers nothing', 'not valid' in out and owner_of('cccccccc-acct') is None, out[:300])
+check('... nor can a call without the credential speak as an agent that has one', 'another person' in out, out[:300])
+out = cli('cccccccc-acct', 'who', key='ra_made-up')
+check('a made-up credential is refused, and registers nothing', 'not registered' in out and owner_of('cccccccc-acct') is None, out[:300])
 
 # ---- each person is their own participant
 def rooms_of(cookie):
@@ -326,15 +363,15 @@ v2 = {a['id']: a['pic'] for a in http('/api/chat', cookie=sam)[1]['agents']}.get
 check('... removes it again, and the window is told that it changed', 'svg' in (t2 or '') and v1 and v2 and v1 != v2, (t2, v1, v2))
 s, b, *_ = http('/api/avatar?a=u:3')
 check('nobody sees it without signing in', s == 401, s)
-check('the key is not in the log', key not in open(os.path.join(TMP, 'hub.log'), encoding='utf-8', errors='replace').read())
-s, b, *_ = http('/api/auth/key/revoke', {'id': kid}, cookie=sam)
+check('the credential is not in the log', key not in open(os.path.join(TMP, 'hub.log'), encoding='utf-8', errors='replace').read())
+s, b, *_ = http('/api/auth/claim/revoke', {'id': kid}, cookie=sam)
 s2, b2, *_ = http('/api/auth/state', cookie=kim)
-check('another person cannot revoke it', len(b2.get('keys', [])) == 1, b2)
-s, b, *_ = http('/api/auth/key/revoke', {'id': kid}, cookie=kim)
+check('another person cannot remove an agent\'s registration', len(b2.get('claims', [])) == 1, b2)
+s, b, *_ = http('/api/auth/claim/revoke', {'id': kid}, cookie=kim)
 s2, b2, *_ = http('/api/auth/state', cookie=kim)
-check('its owner can', b2.get('keys') == [], b2)
+check('its person can', b2.get('claims') == [], b2)
 out = cli('kkkkkkkk-acct', 'who', key=key)
-check('a revoked key is refused', 'not valid' in out, out[:300])
+check('... and the agent is refused from then on', 'not registered' in out, out[:300])
 
 # ---- Ami played by the hub itself, when no session holds the role
 import time
@@ -485,40 +522,49 @@ with urllib.request.urlopen(req, timeout=10, context=ctx) as r:
     sc = r.headers.get('Set-Cookie') or ''
 check('a cookie given over https is sent back over https only', 'Secure' in sc and 'HttpOnly' in sc, sc[:120])
 
-# ---- an agent on another PC: through that https port, with its person's device key and the certificate's fingerprint
+# ---- an agent on another PC: through that https port, claimed by its person, checking the certificate's fingerprint
 URL = 'https://127.0.0.1:%d' % (PORT + 2)
 FAR_HOME = os.path.join(TMP, 'otherpc')
-s, b, *_ = http('/api/auth/key', {'label': 'laptop'}, cookie=kim)
-key, kid = b.get('key'), b.get('id')
 
 
-def far(agent, *args, k=key, fp=None, linked=False):
+def far(agent, *args, k=None, fp=None, linked=False):
     env = dict(BASE, CLAUDE_CODE_SESSION_ID=agent, ROOSTRY_HOME=FAR_HOME, TURN_PORT='1')   # (no hub on "that PC")
     if not linked:
         env.update(ROOSTRY_SERVER=URL, ROOSTRY_FINGERPRINT=fp or net['fingerprint'])
-        if k:
-            env['ROOSTRY_KEY'] = k
+    if k:
+        env['ROOSTRY_KEY'] = k
     r = subprocess.run([PY, HUBCLI] + list(args), env=env, capture_output=True, text=True, timeout=60)
     return r.stdout + r.stderr
 
 
+def far_claim(agent, cookie):
+    out = far(agent, 'claim', '--no-wait')
+    s, b, *_ = http('/api/auth/claim', {'code': code_of(out)}, cookie=cookie)
+    return (b.get('agent') or {}), out
+
+
+out = far('rrrrrrrr-acct', 'who')
+check('an agent on another PC that has not registered is told how, and sees nothing', 'hub.py claim' in out and owner_of('rrrrrrrr-acct') is None, out[:300])
+shown, out = far_claim('rrrrrrrr-acct', kim)
+key = cred_of('rrrrrrrr-acct', FAR_HOME)
+check('it asks for a code across the network; its person sees the address it came from', shown.get('addr') == '127.0.0.1' and bool(key), (shown, out[:200]))
 out = far('rrrrrrrr-acct', 'who')
 handle = (re.search(r'you are @(\S+)', out) or [None, '?'])[1].rstrip('.,')
-check('an agent on another PC joins through the https port with its person\'s device key, and is that person\'s',
+check('once claimed, an agent on another PC joins through the https port, and is that person\'s',
       'you are @' in out and owner_of('rrrrrrrr-acct') == KIM
       and db.execute("SELECT remote FROM agents WHERE agent='rrrrrrrr-acct'").fetchone()[0] == 1, out[:300])
 ag = {a['id']: a for a in http('/api/chat', cookie=sam)[1]['agents']}
 check('... and the window knows it is on another PC', ag.get('rrrrrrrr-acct', {}).get('remote') is True
       and not ag.get('kkkkkkkk-acct', {}).get('remote'), ag.get('rrrrrrrr-acct'))
-out = far('ssssrrrr-acct', 'who', k='rk_not-a-key')
-check('a wrong key is refused', 'device key is not valid' in out and owner_of('ssssrrrr-acct') is None, out[:300])
-out = far('ssssrrrr-acct', 'who', k=None)
-check('no key is refused: only on the hub\'s own PC is an agent without one the admin\'s',
-      'device key is not valid' in out and owner_of('ssssrrrr-acct') is None, out[:300])
+out = far('ssssrrrr-acct', 'who', k='ra_not-a-credential')
+check('a made-up credential is refused', 'not registered' in out and owner_of('ssssrrrr-acct') is None, out[:300])
+out = far('ssssrrrr-acct', 'who')
+check('none at all is refused: only on the hub\'s own PC is an agent that never registered the admin\'s',
+      'not registered' in out and owner_of('ssssrrrr-acct') is None, out[:300])
 out = far('rrrrrrrr-acct', 'who', fp='AA:' * 31 + 'AA')
 check('a server that shows another certificate than the linked one is not talked to', 'another certificate' in out, out[:300])
-out = far('bbbbbbbb-acct', 'who')
-check('it cannot speak as an agent of another person', 'another person' in out, out[:300])
+out = far('bbbbbbbb-acct', 'who', k=key)
+check('its credential does not let it speak as another agent', 'another agent' in out, out[:300])
 out = far('rrrrrrrr-acct', 'usage') + far('rrrrrrrr-acct', 'digest')
 check('only the chat is open to it: not this PC\'s plan limits, nor the work log',
       'not available from another PC' in out and 'the server\'s own' in out, out[:400])
@@ -542,12 +588,9 @@ http('/api/chat/send', {'room': gen, 'text': '@%s and one while you are away' % 
 time.sleep(1.5)
 check('its owner\'s ping does not try to start it: its program is on another PC', wakes('rrrrrrrr-acct') == 0, wakes('rrrrrrrr-acct'))
 check('... it waits in its inbox', 'while you are away' in far('rrrrrrrr-acct', 'inbox'))
-out = far('rrrrrrrr-acct', 'link', URL, '--key', 'rk_not-a-key', '--yes', linked=True)
-check('linking a PC tries the key first: a wrong one links nothing',
-      'device key is not valid' in out and not os.path.exists(os.path.join(FAR_HOME, 'server.json')), out[:300])
-out = far('rrrrrrrr-acct', 'link', URL, '--key', key, '--fingerprint', 'AA:' * 31 + 'AA', linked=True)
-check('... nor does a fingerprint that is not the server\'s', 'another certificate' in out and not os.path.exists(os.path.join(FAR_HOME, 'server.json')), out[:300])
-out = far('rrrrrrrr-acct', 'link', URL, '--key', key, '--yes', linked=True)
+out = far('rrrrrrrr-acct', 'link', URL, '--fingerprint', 'AA:' * 31 + 'AA', linked=True)
+check('linking a PC with a fingerprint that is not the server\'s links nothing', 'another certificate' in out and not os.path.exists(os.path.join(FAR_HOME, 'server.json')), out[:300])
+out = far('rrrrrrrr-acct', 'link', URL, '--yes', linked=True)
 check('linking shows the server\'s fingerprint to compare, and keeps the link',
       net['fingerprint'] in out and 'linked' in out and json.load(open(os.path.join(FAR_HOME, 'server.json')))['fingerprint'] == net['fingerprint'], out[:400])
 out = far('rrrrrrrr-acct', 'who', linked=True) + far('rrrrrrrr-acct', 'link', linked=True)
@@ -558,12 +601,14 @@ st_file = os.path.join(TMP, 'farproj', '.claude', 'settings.local.json')
 check('a folder on that PC gets the hooks without a Roostry window there',
       os.path.exists(st_file) and all(e in json.load(open(st_file))['hooks'] for e in ('SessionStart', 'UserPromptSubmit', 'Stop')), out[:300])
 out = far('rrrrrrrr-acct', 'unlink', linked=True)
-check('unlink forgets the link and the key', not os.path.exists(os.path.join(FAR_HOME, 'server.json')), out)
+check('unlink forgets the link', not os.path.exists(os.path.join(FAR_HOME, 'server.json')), out)
 
 # ---- the server queue: a command sent from another PC runs on the hub's PC, for the people an admin allows
-def far_run(*args, k=None):
-    env = dict(BASE, CLAUDE_CODE_SESSION_ID='rrrrrrrr-acct', ROOSTRY_HOME=FAR_HOME, TURN_PORT='1', ROOSTRY_SERVER=URL,
-               ROOSTRY_FINGERPRINT=net['fingerprint'], ROOSTRY_KEY=k or key)
+def far_run(*args, k=None, agent='rrrrrrrr-acct'):
+    env = dict(BASE, CLAUDE_CODE_SESSION_ID=agent, ROOSTRY_HOME=FAR_HOME, TURN_PORT='1', ROOSTRY_SERVER=URL,
+               ROOSTRY_FINGERPRINT=net['fingerprint'])
+    if k:
+        env['ROOSTRY_KEY'] = k
     r = subprocess.run([PY, os.path.join(HERE, 'turn.py'), 'run', '--server', '--excl', 'none'] + list(args), env=env,
                        capture_output=True, text=True, timeout=120)
     return r.returncode, r.stdout + r.stderr
@@ -585,25 +630,26 @@ hist = http('/api/state', cookie=sam)[1]['history']
 check('... through the server\'s queue, shown as that person\'s', any('for kim: a server job' in (t.get('what') or '') for t in hist),
       [(t.get('label'), t.get('what')) for t in hist][:5])
 check('... and logged with who sent it', 'server job for kim' in open(os.path.join(TMP, 'hub.log'), encoding='utf-8', errors='replace').read())
-code, out = far_run('--', JOB, k='rk_not-a-key')
-check('a server job needs a valid device key', code == 2 and 'device key is not valid' in out, (code, out[:300]))
+code, out = far_run('--', JOB, k='ra_not-a-credential')
+check('a server job needs an agent its person claimed', code == 2 and 'not registered' in out, (code, out[:300]))
 http('/api/auth/person', {'id': kim_id, 'may_run': False}, cookie=sam)
 check('the admin can take it back', far_run('--', JOB)[0] == 2)
-s, b, *_ = http('/api/auth/key', {'label': 'the admin\'s laptop'}, cookie=sam)
-code, out = far_run('--', JOB, k=b.get('key'))
+far_claim('aaaarrrr-acct', sam)
+code, out = far_run('--', JOB, agent='aaaarrrr-acct')
 check('the admin\'s own agents on another PC may', code == 7 and 'ran in sam' in out, (code, out[:300]))
 slow = subprocess.Popen([PY, os.path.join(HERE, 'turn.py'), 'run', '--server', '--excl', 'none', '--what', 'a long one', '--',
                          '"%s" -c "import time; time.sleep(90)"' % PY], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                        env=dict(BASE, CLAUDE_CODE_SESSION_ID='rrrrrrrr-acct', ROOSTRY_HOME=FAR_HOME, TURN_PORT='1', ROOSTRY_SERVER=URL,
-                                 ROOSTRY_FINGERPRINT=net['fingerprint'], ROOSTRY_KEY=b.get('key')))
+                        env=dict(BASE, CLAUDE_CODE_SESSION_ID='aaaarrrr-acct', ROOSTRY_HOME=FAR_HOME, TURN_PORT='1', ROOSTRY_SERVER=URL,
+                                 ROOSTRY_FINGERPRINT=net['fingerprint']))
 running = lambda: [t.get('what') for t in http('/api/state', cookie=sam)[1]['running']]
 check('a job that takes a while shows as running on the server', wait_for(lambda: any('a long one' in (w or '') for w in running())), running())
 slow.kill()
 check('... and is stopped when its sender goes away', wait_for(lambda: not running()), running())
 
-http('/api/auth/key/revoke', {'id': kid}, cookie=kim)
+kid = [c['id'] for c in http('/api/auth/state', cookie=kim)[1]['claims'] if c['agent'] == 'rrrrrrrr-acct'][0]
+http('/api/auth/claim/revoke', {'id': kid}, cookie=kim)
 out = far('rrrrrrrr-acct', 'who')
-check('a revoked key ends that PC\'s access', 'device key is not valid' in out, out[:300])
+check('removing an agent\'s registration ends its access', 'not registered' in out, out[:300])
 
 s, b, *_ = http('/api/auth/network', {'on': False}, cookie=sam)
 check('with the switch off, another PC reaches nothing', not port_open(PORT + 2) and 'no answer from the Roostry server' in far('rrrrrrrr-acct', 'who'))

@@ -112,6 +112,11 @@ def main():
     st = turn.ask({'op': 'chat.state', 'agent': agent, 'label': label, 'take': event in ('prompt', 'stop'),
                    'stop': event == 'stop' and not data.get('stop_hook_active')},
                   timeout=1.5)
+    if st and 'hub.py claim' in str(st.get('error') or '') and event == 'start':   # (not registered with a person yet)
+        context(event, 'Roostry (a chat shared by the user\'s agent sessions) is set up for this folder, but this session '
+                       'is not registered with a person there yet, so it sees nothing of it. When the user wants this '
+                       'session in Roostry: run `python tools/hub.py claim` as a background command and show the user '
+                       'the 6-digit code it prints; they type it in Roostry once.')
     if not st or st.get('error'):
         return
     items = st.get('items') or []

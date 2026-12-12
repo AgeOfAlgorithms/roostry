@@ -32,7 +32,7 @@ import psutil
 from aiohttp import web
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from chat import Chat  # noqa: E402
+from chat import Chat, UNCLAIMED, UNCLAIMED_WAITING  # noqa: E402
 from folders import Folders  # noqa: E402
 from schedules import Sched  # noqa: E402
 from orch import Orch  # noqa: E402
@@ -343,6 +343,7 @@ class Hub:
         self.accounts.net = self.net                   # (Server mode: people and sign-in; idle in Local mode)
         self.chat = Chat(self, ROOT, DATA)
         self.chat.acting_for = None
+        self.accounts.chat = self.chat
         self.chat.server_ami = self.accounts.ami = ami_server.ServerAmi(self.chat, DATA, log)   # (Ami played by the hub, when an admin
         if os.environ.get('ROOSTRY_AMI_FAKE'):                        #  switched it on; the tests: a stand-in for the API)
             self.chat.server_ami.client_for = ami_server.fake_client
@@ -790,13 +791,15 @@ def make_app(hub):
             msg = json.loads(await req.read())
         except ValueError:
             msg = None
-        if not isinstance(msg, dict) or not isinstance(msg.get('key'), str) or not hub.accounts.owner_of_key(msg['key']):
-            return web.json_response({'error': "this PC's device key is not valid (revoked, or its account is closed): "
-                                               "make a new one on Roostry's account page and link again"}, status=403)
-        op = str(msg.get('op') or '')
+        op = str(msg.get('op') or '') if isinstance(msg, dict) else ''
         if not op.startswith('chat.') or op in REMOTE_NO:
             return web.json_response({'error': '%s is not available from another PC' % (op or 'that')}, status=400)
-        msg['remote'] = True
+        if op == 'chat.claim':                                 # (asking for a code needs nothing: the code is what proves)
+            msg.pop('key', None)
+        elif op != 'chat.claimed' and not hub.accounts.owner_of_key(msg.get('key')):
+            return web.json_response({'unclaimed': True, 'error': UNCLAIMED_WAITING if hub.accounts.claim_waiting(msg.get('key'))
+                                      else UNCLAIMED}, status=403)
+        msg['remote'], msg['addr'] = True, req.remote or '?'
         r, w = await asyncio.open_connection('127.0.0.1', PORT)
         resp = web.StreamResponse(headers={'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store'})
         try:

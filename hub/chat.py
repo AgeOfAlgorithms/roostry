@@ -42,6 +42,12 @@ BOSS = 'orchestrator'                 # (where things for the orchestrator wait 
 MAX_TEXT = 8000
 
 
+UNCLAIMED = ('this agent is not registered with a person of this Roostry (or its registration was removed). Run '
+             '`python tools/hub.py claim` and show the user the 6-digit code it prints: they type it in Roostry.')
+UNCLAIMED_WAITING = ('this agent\'s code has not been typed in yet. Show the user the 6-digit code from `python tools/hub.py claim`: '
+                     'they type it in Roostry (their name, top right, then "Your agents"). Until then it sees nothing here.')
+
+
 class Chat:
     def __init__(self, hub, root, data):
         self.hub, self.db, self.root = hub, hub.db, root
@@ -1090,13 +1096,30 @@ class Chat:
             writer.write((json.dumps(obj) + '\n').encode())
             await writer.drain()
         op = msg.get('op')
-        key, owner = msg.pop('key', None), 'user'              # (no key: an agent on the hub's own PC, its owner's)
-        if key is not None:                                    # (a person's device key: the agent is that person's)
-            person = self.hub.accounts.owner_of_key(key)
-            if not person:
-                return await reply({'error': "this PC's device key is not valid (revoked, or its account is closed): "
-                                             "make a new one on Roostry's account page"})
-            owner = self.hub.accounts.participant(person)
+        key, owner = msg.pop('key', None), 'user'              # (no credential: an agent on the hub's own PC, the admin's)
+        acc, caller = self.hub.accounts, str(msg.get('agent') or '?')[:80]
+        if op == 'chat.claim':                                 # (an agent asks for a code its person types in the window)
+            try:
+                code, token = acc.claim_start(caller, {
+                    'label': str(msg.get('label') or '')[:60], 'handle': str(msg.get('handle') or '')[:40],
+                    'harness': str(msg.get('harness') or ('' if msg.get('handle') else 'claude-code'))[:40],
+                    'folder': str(msg.get('folder') or '')[:200], 'machine': str(msg.get('machine') or '')[:80]},
+                    str(msg.get('addr') or 'this PC')[:80])
+            except Exception as e:                             # (accounts.Refused: too many codes waiting)
+                return await reply({'error': str(e)})
+            return await reply({'code': code, 'token': token, 'minutes': 10})
+        if op == 'chat.claimed':                               # (has its person typed the code yet?)
+            got = acc.owner_of_key(key)
+            return await reply({'claimed': bool(got and got[1] == caller), 'waiting': acc.claim_waiting(key),
+                                'owner': got[0]['name'] if got and got[1] == caller else None})
+        if key is not None:                                    # (the credential it got when its person claimed it)
+            got = acc.owner_of_key(key)
+            if not got:
+                return await reply({'unclaimed': True, 'error': UNCLAIMED_WAITING if acc.claim_waiting(key) else UNCLAIMED})
+            if got[1] != caller:
+                return await reply({'error': 'that registration is another agent\'s: each agent registers itself, once '
+                                             '(python tools/hub.py claim)'})
+            owner = acc.participant(got[0])
         NOT_OWNER = {'error': 'that agent is registered as another person\'s: an agent belongs to the person whose '
                               'device key it first came with'}
         if op not in ('chat.wake_listen', 'chat.wake_ack') and (self.owner(str(msg.get('agent') or '?')[:80]) or owner) != owner:

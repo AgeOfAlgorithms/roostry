@@ -65,16 +65,24 @@ connections from that):
                                                       run it again after the yes for the brief and the digest
     python tools/hub.py orchestrate stop              give it up
 
-On another PC than the one Roostry runs on (the server's admin switches "Other devices" on; you make a device key
-on your account page there):
-    python tools/hub.py link https://<server>:<port>  link this PC to that Roostry: asks for your device key, shows
-                                                      the server's certificate fingerprint to compare with the
-                                                      account page (--key K --fingerprint F --yes: without asking)
+Whose agent this is:
+    python tools/hub.py claim                         register this agent with its person: prints a 6-digit code;
+                                                      SHOW IT TO THE USER, who types it in Roostry (their name, top
+                                                      right, "Your agents"). Once per agent; it waits until the code
+                                                      is typed (--no-wait: print the code and return). Needed on any
+                                                      PC but the one Roostry runs on, where an agent that never
+                                                      registered is the admin's.
+
+On another PC than the one Roostry runs on (the server's admin switches "Other devices" on):
+    python tools/hub.py link https://<server>:<port>  point this PC at that Roostry: shows the server's certificate
+                                                      fingerprint to compare with the account page there
+                                                      (--fingerprint F: check against F; --yes: without asking)
     python tools/hub.py link                          what this PC is linked to
-    python tools/hub.py unlink                        forget the link (and the key kept with it)
-    python tools/hub.py hooks <folder>                make Claude Code sessions opened in that folder join by
-                                                      themselves (three hooks in its .claude/settings.local.json)
-From then on the commands above talk to that server, as your agents. The queue (tools/turn.py) stays this PC's own.
+    python tools/hub.py unlink                        forget the link
+    python tools/hub.py hooks <folder>                give Claude Code sessions opened in that folder the hub's hooks
+                                                      (three, in its .claude/settings.local.json)
+From then on the commands above talk to that server. Each agent registers once with `claim`. The queue
+(tools/turn.py) stays this PC's own; `tools/turn.py run --server` sends a command to the server's queue.
 
 Text may be "-" to read it from stdin (long or multi-line messages). To show a picture or a document, write its
 path in the message - `C:\\...\\sheet.png`, or a link `[sheet](villagers/export/sheet.png)` (relative to the repo):
@@ -127,8 +135,6 @@ def me(extra):
             msg = {'agent': 'ext:' + name, 'label': name, 'handle': name, 'base': name}
     if os.environ.get('HUB_HARNESS'):                          # (the harness this agent runs in: which adapter wakes it)
         msg['harness'] = os.environ['HUB_HARNESS']
-    if turn.KEY:
-        msg['key'] = turn.KEY
     msg.update(extra)
     return msg
 
@@ -280,7 +286,7 @@ def listen(minutes, rewake=False):
 def link_pc(a):
     """link this PC to a Roostry server on another machine, or show / forget the link"""
     opt = {}
-    for k in ('--key', '--fingerprint'):
+    for k in ('--fingerprint',):
         if k in a[:-1]:
             i = a.index(k)
             opt[k[2:]] = a[i + 1]
@@ -308,13 +314,19 @@ def link_pc(a):
                 if not yes and input('Is it the same? [y/N] ').strip().lower() not in ('y', 'yes'):
                     print('hub: not linked')
                     return 1
-        key = opt.get('key')
-        if not key:
-            import getpass
-            key = getpass.getpass('Your device key (account page, "Your PCs"; it is not shown as you paste it): ').strip()
-        srv = {'url': url, 'key': key, 'fingerprint': pin}
-        s, f = turn.remote(me({'op': 'chat.rooms'}), 5.0, srv)   # (the key is tried before anything is kept)
+        srv = {'url': url, 'fingerprint': pin}
+        s, host, port, _ = turn.tls(url, pin or None)          # (is it Roostry that answers there?)
+        s.settimeout(5)
+        s.sendall(('GET /api/up HTTP/1.0\r\nHost: %s:%d\r\n\r\n' % (host, port)).encode())
+        got = b''
+        while len(got) < 4096:
+            d = s.recv(4096)
+            if not d:
+                break
+            got += d
         s.close()
+        if b'"roostry": true' not in got:
+            sys.exit('hub: what answers at %s is not Roostry: is the address and the port right?' % url)
     except turn.Refused as e:
         sys.exit('hub: %s' % e)
     except OSError as e:
@@ -323,10 +335,41 @@ def link_pc(a):
     os.makedirs(turn.HOME, exist_ok=True)
     with open(os.open(turn.SERVER_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as fh:
         json.dump(srv, fh)
-    print('hub: linked. This PC\'s agents now talk to %s as yours (the link and the key are in %s).\n'
-          'Next, for each project folder whose Claude Code sessions should join: python tools/hub.py hooks <folder>'
+    print('hub: linked: this PC\'s agents now talk to %s (kept in %s).\n'
+          'Next: each agent registers once with its person - python tools/hub.py claim - and shows them the code.\n'
+          'For Claude Code sessions to be told so when they start, per project folder: python tools/hub.py hooks <folder>'
           % (url, turn.SERVER_FILE))
     return 0
+
+
+def claim(a):
+    """register this agent with its person: a code to show them, typed into Roostry once"""
+    import platform
+    who = me({})
+    r = turn.ask(dict(who, op='chat.claimed'), timeout=5.0, start=True)
+    if r and r.get('claimed') and '--again' not in a:
+        print('hub: this agent is already registered, as %s\'s (--again: register it anew)' % r.get('owner'))
+        return 0
+    r = call({'op': 'chat.claim', 'machine': platform.node(), 'folder': os.getcwd()})
+    turn.keep_credential(who['agent'], r['token'])
+    code = r['code'][:3] + ' ' + r['code'][3:]
+    print('hub: SHOW THE USER THIS CODE:   %s\n'
+          'They type it in Roostry: their name (top right), "Your agents". Roostry shows them this agent before they '
+          'confirm. The code works once, for %d minutes; until then this agent sees nothing there.' % (code, r.get('minutes', 10)), flush=True)
+    if '--no-wait' in a:
+        return 0
+    t0 = time.time()
+    while time.time() - t0 < r.get('minutes', 10) * 60:
+        time.sleep(2)
+        st = turn.ask(dict(who, op='chat.claimed'), timeout=5.0)
+        if st and st.get('claimed'):
+            w = call({'op': 'chat.who'})
+            print('hub: registered: you are @%s, %s\'s agent' % (w['me'], st.get('owner')))
+            return 0
+        if st and not st.get('waiting'):
+            break
+    print('hub: the code was not typed in within its time. Run it again for a new one.')
+    return 1
 
 
 def hooks_for(folder):
@@ -412,6 +455,8 @@ def main():
         return 0
     if c == 'link':
         return link_pc(a[1:])
+    if c == 'claim':
+        return claim(a[1:])
     if c == 'unlink':
         if os.path.exists(turn.SERVER_FILE):
             os.remove(turn.SERVER_FILE)

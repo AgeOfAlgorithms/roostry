@@ -16,6 +16,7 @@ No secret is ever written to the log. Stdlib and aiohttp only.
 import asyncio
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -26,6 +27,7 @@ from aiohttp import web
 COOKIE = 'roostry_session'
 SESSION_IDLE = 30 * 86400            # a session nobody used for this long is over
 INVITE_LIFE = 7 * 86400
+CLAIM_LIFE = 600                     # an agent's code: ten minutes to type it in
 N, R, P = 2 ** 15, 8, 1              # scrypt cost (about 0.1 s and 32 MB a try)
 NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.\-]{1,31}$')
 RESERVED = {'user', 'system', 'hub', 'orchestrator', 'admin', 'everyone', 'here', 'all'}
@@ -75,7 +77,8 @@ class Accounts:
         self.net = None                       # (network.Network, given by the hub: reaching it from other devices)
         self.ami = None                       # (ami_server.ServerAmi, given by the hub: Ami played by the hub itself)
         self.fails = {}                       # name or address -> (failures in a row, no more tries until)
-        self.key_seen = {}                    # device key id -> when its use was last written down
+        self.key_seen = {}                    # claim id -> when its use was last written down
+        self.chat = None                      # (given by the hub: whose an agent already is)
         self.dummy = hash_password(secrets.token_hex(8), n=cost)   # (checked when the name is unknown: same time taken)
         db.executescript('''
             CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE COLLATE NOCASE,
@@ -83,8 +86,8 @@ class Accounts:
             CREATE TABLE IF NOT EXISTS signins (token TEXT PRIMARY KEY, person INT, created REAL, last REAL, what TEXT);
             CREATE TABLE IF NOT EXISTS account_opts (k TEXT PRIMARY KEY, v TEXT);
             CREATE TABLE IF NOT EXISTS invites (code TEXT PRIMARY KEY, by INT, created REAL, used REAL, used_by INT);
-            CREATE TABLE IF NOT EXISTS device_keys (id INTEGER PRIMARY KEY AUTOINCREMENT, person INT, key TEXT UNIQUE,
-                label TEXT, created REAL, last REAL, revoked REAL);
+            CREATE TABLE IF NOT EXISTS claims (id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE, agent TEXT, code TEXT,
+                info TEXT, addr TEXT, created REAL, person INT, claimed REAL, last REAL, revoked REAL);
         ''')
         for col in ('pic BLOB', 'pic_kind TEXT', 'pic_at REAL', 'may_run INT'):   # (the person's own picture; may they run jobs on this PC)
             try:
@@ -300,38 +303,82 @@ class Accounts:
         return self.db.execute('SELECT COUNT(*) FROM invites WHERE used IS NULL AND created>?',
                                (time.time() - INVITE_LIFE,)).fetchone()[0]
 
-    # --------------------------------------------------------------------------------------------- device keys
+    # ---------------------------------------------------------------------------------------------- claims
+    # Whose agent is it? (the user, 2026-12-12: "agents should be device-agnostic ... agent shows you something like 6
+    # digit key on one window and roostry shows an input prompt where I can put it in to prove that the agent is
+    # mine", "once at the beginning is enough".) An agent asks for a code and gets, with it, a credential that is
+    # worth nothing yet. Its person, signed in, types the code and is shown what they are about to claim; when they
+    # confirm, the credential is that agent's, as theirs, from then on. The code works once, for CLAIM_LIFE; wrong
+    # guesses are slowed like wrong passwords; until it is claimed the agent sees nothing.
 
-    def new_key(self, pid, label):
-        """-> (id, the key, shown this once)"""
-        key = 'rk_' + secrets.token_urlsafe(32)
-        kid = self.db.execute('INSERT INTO device_keys (person, key, label, created) VALUES (?,?,?,?)',
-                              (pid, digest(key), str(label or 'a PC')[:60], time.time())).lastrowid
+    def claim_start(self, agent, info, addr):
+        """-> (the code to show, the agent's credential, kept here only as a hash)"""
+        now = time.time()
+        self.db.execute('DELETE FROM claims WHERE person IS NULL AND created<?', (now - CLAIM_LIFE,))
+        if (self.db.execute('SELECT COUNT(*) FROM claims WHERE person IS NULL AND addr=?', (addr,)).fetchone()[0] >= 20
+                or self.db.execute('SELECT COUNT(*) FROM claims WHERE person IS NULL').fetchone()[0] >= 500):
+            self.db.commit()
+            raise Refused('Too many codes are waiting to be typed in. Try again in a few minutes.')
+        self.db.execute('DELETE FROM claims WHERE person IS NULL AND agent=? AND addr=?', (agent, addr))   # (its newer code replaces the older)
+        for _ in range(100):
+            code = '%06d' % secrets.randbelow(10 ** 6)
+            if not self.db.execute('SELECT 1 FROM claims WHERE code=? AND person IS NULL', (code,)).fetchone():
+                break
+        token = 'ra_' + secrets.token_urlsafe(32)
+        self.db.execute('INSERT INTO claims (token, agent, code, info, addr, created) VALUES (?,?,?,?,?,?)',
+                        (digest(token), agent, code, json.dumps(info), addr, now))
         self.db.commit()
-        return kid, key
+        return code, token
 
-    def keys(self, pid):
-        return [{'id': r[0], 'label': r[1], 'created': r[2], 'last': r[3]} for r in self.db.execute(
-            'SELECT id, label, created, last FROM device_keys WHERE person=? AND revoked IS NULL ORDER BY id', (pid,))]
+    def claim_find(self, pid, code):
+        """what waits behind a code, for the person about to confirm it"""
+        k = 'c:%d' % pid
+        w = self.wait(k)
+        if w > 0:
+            raise Refused('Too many tries. Wait %d seconds.' % (int(w) + 1))
+        r = self.db.execute('SELECT id, agent, info, addr, created FROM claims WHERE code=? AND person IS NULL AND created>?',
+                            (re.sub(r'\D', '', str(code)) or '-', time.time() - CLAIM_LIFE)).fetchone()
+        if not r:
+            self.failed(k)
+            raise Refused('No agent is waiting with that code. A code works once, for %d minutes.' % (CLAIM_LIFE // 60))
+        return dict(json.loads(r[2]), id=r[0], agent=r[1], addr=r[3], created=r[4])
 
-    def revoke_key(self, pid, kid):
-        self.db.execute('UPDATE device_keys SET revoked=? WHERE id=? AND person=?', (time.time(), kid, pid))
+    def claim_confirm(self, pid, code):
+        c = self.claim_find(pid, code)
+        now = time.time()
+        self.db.execute('UPDATE claims SET revoked=? WHERE agent=? AND person IS NOT NULL AND revoked IS NULL', (now, c['agent']))
+        self.db.execute('UPDATE claims SET person=?, claimed=?, code=NULL WHERE id=?', (pid, now, c['id']))   # (registered anew: the older credential ends)
         self.db.commit()
+        self.fails.pop('c:%d' % pid, None)
+        return c
+
+    def claims(self, pid):
+        return [dict(json.loads(r[2]), id=r[0], agent=r[1], addr=r[3], claimed=r[4], last=r[5]) for r in self.db.execute(
+            'SELECT id, agent, info, addr, claimed, last FROM claims WHERE person=? AND revoked IS NULL ORDER BY id DESC', (pid,))]
+
+    def revoke_claim(self, pid, cid):
+        self.db.execute('UPDATE claims SET revoked=? WHERE id=? AND person=?', (time.time(), cid, pid))
+        self.db.commit()
+
+    def claim_waiting(self, key):
+        """is this the credential of a code that still waits to be typed in"""
+        return bool(isinstance(key, str) and self.db.execute(
+            'SELECT 1 FROM claims WHERE token=? AND person IS NULL AND created>?', (digest(key), time.time() - CLAIM_LIFE)).fetchone())
 
     def owner_of_key(self, key):
-        """the person whose device key this is, or None"""
-        if not isinstance(key, str) or not key.startswith('rk_'):
+        """(the person an agent's credential belongs to, the agent it is for), or None"""
+        if not isinstance(key, str) or not key.startswith('ra_'):
             return None
-        r = self.db.execute('SELECT k.id, k.person FROM device_keys k JOIN people p ON p.id=k.person '
-                            'WHERE k.key=? AND k.revoked IS NULL AND p.off IS NULL', (digest(key),)).fetchone()
+        r = self.db.execute('SELECT c.id, c.person, c.agent FROM claims c JOIN people p ON p.id=c.person '
+                            'WHERE c.token=? AND c.revoked IS NULL AND p.off IS NULL', (digest(key),)).fetchone()
         if not r:
             return None
         now = time.time()
         if now - self.key_seen.get(r[0], 0) > 300:                  # (when it was last used: one write in five minutes)
             self.key_seen[r[0]] = now
-            self.db.execute('UPDATE device_keys SET last=? WHERE id=?', (now, r[0]))
+            self.db.execute('UPDATE claims SET last=? WHERE id=?', (now, r[0]))
             self.db.commit()
-        return self.person(r[1])
+        return self.person(r[1]), r[2]
 
     # ---------------------------------------------------------------------------------------------------- http
 
@@ -391,7 +438,7 @@ class Accounts:
                    'invite_only': self.invite_only()}
             if me:
                 out['id'], out['pic'] = self.participant(me), bool(self.picture(self.participant(me), True))
-                out['keys'] = self.keys(me['id'])
+                out['claims'] = self.claims(me['id'])
                 if me['admin']:
                     out['people'] = self.people()
                     out['invites'] = self.invites_open()
@@ -487,12 +534,36 @@ class Accounts:
                 return no(e, 403)
             return web.json_response({'ok': True})
 
-        async def key_new(req):
-            kid, key = self.new_key(req['person']['id'], (await req.json()).get('label'))
-            return web.json_response({'ok': True, 'id': kid, 'key': key})
+        def claim_view(c, person):                        # (what the person is shown before they say "mine")
+            mine = self.participant(person)
+            has = self.chat.owner(c['agent']) if self.chat else None
+            return {'name': c.get('handle') or c.get('label') or c['agent'][:8], 'harness': c.get('harness') or '',
+                    'folder': c.get('folder') or '', 'machine': c.get('machine') or '', 'addr': c['addr'],
+                    'ago': time.time() - c['created'],
+                    'taken': self.name_of(has) if has and has != mine else None}
 
-        async def key_revoke(req):
-            self.revoke_key(req['person']['id'], int((await req.json()).get('id') or 0))
+        async def claim_look(req):
+            try:
+                return web.json_response({'ok': True, 'agent': claim_view(self.claim_find(req['person']['id'], (await req.json()).get('code')), req['person'])})
+            except Refused as e:
+                return no(e)
+
+        async def claim(req):
+            code = (await req.json()).get('code')
+            try:
+                v = claim_view(self.claim_find(req['person']['id'], code), req['person'])
+                if v['taken']:
+                    return no('That agent already belongs to %s.' % v['taken'], 403)
+                c = self.claim_confirm(req['person']['id'], code)
+            except Refused as e:
+                return no(e)
+            if self.chat:                                 # (it is theirs from this moment, not from its next call)
+                self.chat.db.execute('UPDATE agents SET owner=? WHERE agent=?', (self.participant(req['person']), c['agent']))
+                self.chat.db.commit()
+            return web.json_response({'ok': True, 'agent': v})
+
+        async def claim_revoke(req):
+            self.revoke_claim(req['person']['id'], int((await req.json()).get('id') or 0))
             return web.json_response({'ok': True})
 
         async def picture(req):                           # (the body is the image itself)
@@ -531,4 +602,5 @@ class Accounts:
                 web.post('/api/auth/logout', signed(logout)), web.post('/api/auth/password', signed(password)),
                 web.post('/api/auth/invite', signed(invite)), web.post('/api/auth/person', signed(person_off)), web.post('/api/auth/join', signed(join_mode)), web.post('/api/auth/network', signed(network)), web.post('/api/auth/ami', signed(ami)),
                 web.post('/api/auth/picture', signed(picture)), web.post('/api/auth/picture/remove', signed(picture_remove)),
-                web.post('/api/auth/key', signed(key_new)), web.post('/api/auth/key/revoke', signed(key_revoke))]
+                web.post('/api/auth/claim/look', signed(claim_look)), web.post('/api/auth/claim', signed(claim)),
+                web.post('/api/auth/claim/revoke', signed(claim_revoke))]

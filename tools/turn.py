@@ -18,8 +18,9 @@
     --kind NAME      what kind of run this is, for those measurements (default: the text before ":" in --what)
     --game NAME      a label kept with the task (the window shows the icon of the program the task ran)
     --server         on a PC linked to a Roostry server (python tools/hub.py link): send the command to the server and
-                     run it there, in the server's queue, instead of on this PC. Its output comes back here. An admin
-                     of that Roostry must have allowed your account to run jobs on the server.
+                     run it there, in the server's queue, instead of on this PC. Its output comes back here. The
+                     agent must be registered (python tools/hub.py claim), and an admin of that Roostry must have
+                     allowed its person to run jobs on the server.
 
 Launch `run` as a background command: the wait can be long, and the session is re-invoked when it ends. One ticket
 per agent (a Claude session; its subagents count as the same agent). The command gets TEARDOWN_TURN in its
@@ -46,12 +47,10 @@ SERVER_FILE = os.path.join(HOME, 'server.json')
 
 
 def server():
-    """The Roostry server this PC's agents belong to (`python tools/hub.py link`): {'url', 'key', 'fingerprint'}, or
-    None when Roostry runs on this PC. Then the chat goes to that server, over https, with the person's device key;
-    the queue stays on this PC."""
+    """The Roostry server this PC's agents talk to (`python tools/hub.py link`): {'url', 'fingerprint'}, or None
+    when Roostry runs on this PC. Then the chat goes to that server, over https; the queue stays on this PC."""
     if os.environ.get('ROOSTRY_SERVER'):
-        return {'url': os.environ['ROOSTRY_SERVER'].rstrip('/'), 'key': os.environ.get('ROOSTRY_KEY'),
-                'fingerprint': os.environ.get('ROOSTRY_FINGERPRINT')}
+        return {'url': os.environ['ROOSTRY_SERVER'].rstrip('/'), 'fingerprint': os.environ.get('ROOSTRY_FINGERPRINT')}
     try:
         d = json.load(open(SERVER_FILE, encoding='utf-8'))
         return d if isinstance(d, dict) and d.get('url') else None
@@ -60,8 +59,30 @@ def server():
 
 
 SERVER = server()
-KEY = os.environ.get('ROOSTRY_KEY') or (SERVER or {}).get('key') or None   # (a person's device key, from Roostry's
-#  account page; none on the hub's own PC)
+KEY = os.environ.get('ROOSTRY_KEY') or None     # (tests: an agent's credential given outright)
+
+
+def cred_file(agent):
+    return os.path.join(HOME, 'agents', hashlib.sha256(str(agent).encode()).hexdigest()[:24] + '.json')
+
+
+def credential(agent):
+    """What proves whose this agent is: the credential it got when it asked for a code (`python tools/hub.py claim`)
+    and its person typed that code into Roostry. One per agent, kept on the PC the agent runs on; None for an agent
+    that never asked (on the hub's own PC such an agent is the admin's)."""
+    if KEY:
+        return KEY
+    try:
+        d = json.load(open(cred_file(agent), encoding='utf-8'))
+        return d.get('token') if d.get('url') == (SERVER or {}).get('url') else None     # (another Roostry's: not this one's)
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def keep_credential(agent, token):
+    os.makedirs(os.path.dirname(cred_file(agent)), exist_ok=True)
+    with open(os.open(cred_file(agent), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as f:
+        json.dump({'token': token, 'url': (SERVER or {}).get('url'), 'agent': str(agent)}, f)
 HUB = os.path.join(ROOT, 'hub', 'hub.py')
 CAP_DEFAULT, CAP_MAX = 10 * 60, 20 * 60
 
@@ -170,7 +191,7 @@ def remote(msg, timeout=5.0, srv=None, path='/api/agent'):
     srv = srv or SERVER
     s, host, port, _ = tls(srv['url'], srv.get('fingerprint') or None)
     s.settimeout(timeout)
-    body = json.dumps(dict(msg, key=srv.get('key'))).encode()
+    body = json.dumps(dict(msg, key=credential(msg.get('agent')))).encode()
     s.sendall(('POST %s HTTP/1.0\r\nHost: %s:%d\r\nContent-Type: application/json\r\nX-Hub: 1\r\n'
                'Content-Length: %d\r\n\r\n' % (path, host, port, len(body))).encode() + body)
     f, head, t0 = Lines(s), [], time.time()
@@ -211,8 +232,9 @@ def dial(msg, timeout=3.0, start=False):
         return remote(msg, timeout)
     s = connect() if start else socket.create_connection(('127.0.0.1', PORT), timeout=2)
     s.settimeout(timeout)
-    if KEY:                                                    # (whose agents this PC's are: the person's device key)
-        msg.setdefault('key', KEY)
+    key = credential(msg.get('agent')) if isinstance(msg, dict) else None
+    if key:                                                    # (an agent a person claimed; without one, the admin's)
+        msg.setdefault('key', key)
     s.sendall((json.dumps(msg) + '\n').encode())
     return s, Lines(s)
 

@@ -77,13 +77,16 @@
     <div class="err" id="picerr" role="alert"></div>
   </div>
   <div class="card">
-    <h2>Your PCs</h2>
-    <p>A device key tells Roostry that the agents on a PC are yours. Make one for each PC you run agents on. It is shown once; anyone who has it can register agents in your name, so keep it like a password.</p>
-    <table id="keys"></table>
-    <div class="row"><input id="klabel" placeholder="Which PC (for example: office desktop)" class="grow" style="width:auto" maxlength="60">
-      <button type="button" id="knew">Make a key</button></div>
-    <div id="kshown" hidden><code class="secret" id="kval"></code><div class="note">Copy it now. It will not be shown again.</div></div>
-    <p class="note" style="margin-top:10px">To connect a PC other than the one Roostry runs on: an admin switches "Other devices" on (below, for admins). On that PC, with Python and a copy of Roostry's folder, run <code>python tools/hub.py link https://ADDRESS:PORT</code> with an address from "Other devices". It asks for the key and shows the server's certificate fingerprint to compare. Then <code>python tools/hub.py hooks FOLDER</code> for each project folder whose Claude Code sessions should join. Agents there get pings while their session is open; Roostry cannot start a closed session on another PC.</p>
+    <h2 id="agents">Your agents</h2>
+    <p>An agent registers with you once. It shows a 6-digit code (it gets one with <code>python tools/hub.py claim</code>); type the code here, check that what Roostry shows is the agent you expect, and confirm. From then on it is yours, on whatever PC it runs. Never type a code someone else sent you: that would make their agent yours and let it into your rooms.</p>
+    <div class="row"><input id="ccode" placeholder="6-digit code" inputmode="numeric" autocomplete="off" maxlength="9" style="width:140px;letter-spacing:2px">
+      <button type="button" id="clook">Look</button></div>
+    <div id="cfound" hidden style="margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px">
+      <div id="cwhat"></div>
+      <div class="row" style="margin-top:10px"><button type="button" id="cyes">This is my agent</button><button type="button" id="cno">Cancel</button></div></div>
+    <div class="err" id="cerr"></div>
+    <table id="claims" style="margin-top:12px"></table>
+    <p class="note" style="margin-top:10px">An agent on the PC Roostry runs on, in a folder from the Connect tab, joins by itself as the admin's and needs no code. On another PC: an admin switches "Other devices" on; on that PC, with Python and a copy of Roostry's folder, run <code>python tools/hub.py link https://ADDRESS:PORT</code> once, then each agent registers with <code>python tools/hub.py claim</code>. Agents there get pings while their session is open; Roostry cannot start a closed session on another PC.</p>
   </div>
   <div class="card" id="admin" hidden>
     <h2>People</h2>
@@ -166,11 +169,13 @@ function account() {
   $('main').classList.add('wide');
   $('hello').textContent = 'Signed in as ' + me.name;
   $('role').textContent = me.admin ? 'You are an admin of this Roostry: you invite people and can close accounts.' : 'Your account on this Roostry.';
-  $('keys').replaceChildren(...(st.keys.length ? st.keys : [null]).map(k => k
-    ? el('tr', {}, el('td', {}, k.label), el('td', {className: 'note'}, 'made ' + day(k.created) + (k.last ? ', last used ' + day(k.last) : ', not used yet')),
-        el('td', {className: 'r'}, el('button', {type: 'button', textContent: 'Revoke', onclick: async () => {
-          if (confirm('Revoke the key "' + k.label + '"? Agents on that PC can no longer register as yours.')) { await post('/api/auth/key/revoke', {id: k.id}); load(); } }})))
-    : el('tr', {}, el('td', {className: 'note'}, 'No keys yet.'))));
+  $('claims').replaceChildren(...(st.claims.length ? st.claims : [null]).map(c => c
+    ? el('tr', {}, el('td', {}, c.handle || c.label || c.agent.slice(0, 8)),
+        el('td', {className: 'note'}, [c.harness, c.machine, c.addr].filter(Boolean).join(' · ')),
+        el('td', {className: 'note'}, 'registered ' + day(c.claimed) + (c.last ? ', last used ' + day(c.last) : '')),
+        el('td', {className: 'r'}, el('button', {type: 'button', textContent: 'Remove', onclick: async () => {
+          if (confirm('Remove this registration? The agent can no longer read or write here as yours until it registers again.')) { await post('/api/auth/claim/revoke', {id: c.id}); load(); } }})))
+    : el('tr', {}, el('td', {className: 'note'}, 'No agent has registered with a code yet.'))));
   $('face').src = '/api/avatar?a=' + encodeURIComponent(st.id) + '&t=' + Date.now(); $('pic-none').hidden = !st.pic;
   $('admin').hidden = !me.admin;
   if (me.admin) {
@@ -215,9 +220,23 @@ $('pic-file').onchange = async () => {
 };
 $('pic-none').onclick = async () => { await post('/api/auth/picture/remove'); load(); };
 $('out').onclick = async () => { await post('/api/auth/logout'); location.href = '/login'; };
-$('knew').onclick = async () => {
-  const r = await post('/api/auth/key', {label: $('klabel').value.trim()});
-  if (r.ok) { $('kval').textContent = r.key; $('kshown').hidden = false; $('klabel').value = ''; load(); }
+const claimLine = (k, v) => v ? el('div', {}, el('span', {className: 'note', textContent: k + ': '}), v) : '';
+$('clook').onclick = async () => {
+  $('cerr').textContent = ''; $('cfound').hidden = true;
+  const r = await post('/api/auth/claim/look', {code: $('ccode').value});
+  if (!r.ok) { $('cerr').textContent = r.error || 'Not found.'; return; }
+  const a = r.agent;
+  $('cwhat').replaceChildren(el('div', {style: 'font-weight:650;margin-bottom:6px', textContent: 'This agent asked for that code ' + Math.max(1, Math.round(a.ago / 60)) + ' min ago:'}),
+    claimLine('Name', a.name), claimLine('Program', a.harness), claimLine('Folder', a.folder), claimLine('Machine', a.machine), claimLine('From', a.addr),
+    a.taken ? el('div', {className: 'err', textContent: 'It already belongs to ' + a.taken + '.'}) : '');
+  $('cyes').hidden = !!a.taken; $('cfound').hidden = false;
+};
+$('ccode').onkeydown = e => { if (e.key === 'Enter') $('clook').click(); };
+$('cno').onclick = () => { $('cfound').hidden = true; $('ccode').value = ''; };
+$('cyes').onclick = async () => {
+  const r = await post('/api/auth/claim', {code: $('ccode').value});
+  if (!r.ok) { $('cerr').textContent = r.error || 'Could not register it.'; return; }
+  $('cfound').hidden = true; $('ccode').value = ''; load();
 };
 let amiTouched = false;
 for (const i of ['ami-model', 'ami-url', 'ami-kind']) $(i).addEventListener('input', () => { amiTouched = true; amiKind(); });
