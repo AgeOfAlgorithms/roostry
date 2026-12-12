@@ -339,6 +339,7 @@ class Hub:
         self.folders = Folders(self, ROOT, DATA)
         self.folders.upgrade(log)                                     # (joined folders get hooks added since they joined)
         self.orch = Orch(self, ROOT, DATA, log)
+        self.backup = backup.Backup(self, DATA, log)                  # (a copy of the data once a day: backup.py)
         self.sched = Sched(self)
 
     # -- estimates -------------------------------------------------------------------------------------------
@@ -769,7 +770,7 @@ def make_app(hub):
     app = web.Application(client_max_size=110 * 1024 * 1024)
     app.router.add_static('/vendor', os.path.join(HERE, 'vendor'))
     app.add_routes([web.get('/', page), web.get('/favicon.ico', icon), web.get('/api/state', state),
-                    web.get('/api/exeicon', exe_icon), web.post('/api/cancel', cancel)] + hub.chat.routes() + hub.folders.routes() + hub.orch.routes() + hub.sched.routes())
+                    web.get('/api/exeicon', exe_icon), web.post('/api/cancel', cancel)] + hub.chat.routes() + hub.folders.routes() + hub.orch.routes() + hub.sched.routes() + hub.backup.routes())
     return app
 
 
@@ -796,7 +797,7 @@ async def serve():
     Monitor(hub).start()
     log('hub up on port %d (http %d), pid %d%s' % (PORT, HTTP, os.getpid(), ', window' if WINDOW else ''))
     watch = asyncio.create_task(hub.chat.waker.watch_working())    # (kept: a task nobody holds can be collected)
-    keep = asyncio.create_task(backup.Backup(hub, DATA, log).loop())   # (a copy of the data once a day: hub/backup.py)
+    keep = asyncio.create_task(hub.backup.loop())
     if STARTED_AS:
         log("started from an agent's environment: dropped %s" % ', '.join(STARTED_AS))
     try:

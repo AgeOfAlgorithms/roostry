@@ -11,7 +11,8 @@ database as its own file.
 To go back to a copy: close Roostry, put the copy in place of <data>/hub.db, delete hub.db-wal and hub.db-shm if
 they are there, start Roostry.
 
-config.json: "backup": false switches it off, "backup_keep": N keeps N days (default 7).
+config.json: "backup": false switches it off, "backup_keep": N keeps N days (default 7). The Settings page sets both
+(GET and POST /api/backup).
 """
 import asyncio
 import json
@@ -21,7 +22,7 @@ import shutil
 import sqlite3
 import time
 
-KEEP = 7
+KEEP, MOST = 7, 365
 NAME = re.compile(r'^(hub|config)-(\d{4}-\d{2}-\d{2})\.(db|json)$')
 
 
@@ -72,9 +73,61 @@ class Backup:
             pass
         return dst
 
-    def prune(self):
+    def keep(self):
         keep = self.cfg().get('backup_keep', KEEP)
-        keep = keep if isinstance(keep, int) and keep > 0 else KEEP
+        return min(keep, MOST) if isinstance(keep, int) and not isinstance(keep, bool) and keep > 0 else KEEP
+
+    def days(self):
+        """the days there is a copy of, newest first"""
+        if not os.path.isdir(self.folder):
+            return []
+        return sorted({m.group(2) for m in map(NAME.match, os.listdir(self.folder)) if m and m.group(1) == 'hub'},
+                      reverse=True)
+
+    def info(self):
+        """what the Settings page shows"""
+        days, size = self.days(), 0
+        for d in days:
+            try:
+                size += os.path.getsize(os.path.join(self.folder, 'hub-%s.db' % d))
+            except OSError:
+                pass
+        return {'on': self.cfg().get('backup') is not False, 'keep': self.keep(), 'most': MOST,
+                'folder': self.folder.replace(os.sep, '/'), 'days': days, 'kb': size // 1024}
+
+    def set(self, on=None, keep=None):
+        """the Settings page's choices, written to config.json and applied at once: fewer days kept drops the older
+        copies now, and switching it on makes today's copy when there is none"""
+        cfg = self.cfg()
+        if on is not None:
+            cfg['backup'] = bool(on)
+        if keep is not None:
+            cfg['backup_keep'] = max(1, min(MOST, int(keep)))
+        json.dump(cfg, open(os.path.join(self.data, 'config.json'), 'w', encoding='utf-8'), indent=2)
+        if os.path.isdir(self.folder):
+            self.prune()
+        self.once()
+        return self.info()
+
+    def routes(self):
+        from aiohttp import web
+
+        async def get(_):
+            return web.json_response(self.info(), headers={'Cache-Control': 'no-store'})
+
+        async def post(req):
+            if req.headers.get('X-Hub') != '1':               # (a plain web page cannot send this header)
+                return web.json_response({'ok': False}, status=403)
+            b = await req.json()
+            try:
+                return web.json_response(dict(self.set(b.get('on'), b.get('keep')), ok=True))
+            except (TypeError, ValueError):
+                return web.json_response({'ok': False, 'error': 'the number of days is not a number'}, status=400)
+
+        return [web.get('/api/backup', get), web.post('/api/backup', post)]
+
+    def prune(self):
+        keep = self.keep()
         days = sorted({m.group(2) for m in map(NAME.match, os.listdir(self.folder)) if m}, reverse=True)
         for f in os.listdir(self.folder):
             m = NAME.match(f)
