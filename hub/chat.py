@@ -69,6 +69,8 @@ class Chat:
             CREATE INDEX IF NOT EXISTS messages_room ON messages (room, id);
             CREATE VIRTUAL TABLE IF NOT EXISTS msg_fts USING fts5 (text, content='messages', content_rowid='id');
         ''')
+        fresh = not self.db.execute("SELECT 1 FROM sqlite_master WHERE name='past_names'").fetchone()
+        self.db.execute('CREATE TABLE IF NOT EXISTS past_names (name TEXT PRIMARY KEY COLLATE NOCASE, agent TEXT)')
         try:                                  # (alias: the name given in the hub, by the agent itself or the user)
             self.db.execute('ALTER TABLE agents ADD COLUMN alias TEXT')
         except Exception:
@@ -89,6 +91,8 @@ class Chat:
         for old in OLD_BOSS_NAMES:                     # (the role's earlier names: what was stored under them)
             self.db.execute('UPDATE agents SET alias=? WHERE alias=?', (BOSS_NAME, old))
         self.db.execute('UPDATE messages SET name=? WHERE author=? AND name!=?', (BOSS_NAME, BOSS, BOSS_NAME))
+        if fresh:
+            self.past_from_history()
         self.db.execute("INSERT OR IGNORE INTO agents (agent, handle, kind, last) VALUES ('user', 'user', 'user', ?)",
                         (time.time(),))
         if not self.db.execute("SELECT 1 FROM rooms WHERE name='general'").fetchone():
@@ -179,15 +183,19 @@ class Chat:
                 return '"%s" is taken' % name
             if name.lower() == self.boss_name().lower() and agent != self.boss():
                 return '"%s" is the orchestrator\'s name' % name
-            other = self.resolve(name)
+            other = self.resolve(name, past=False)       # (a name somebody gave up is free again)
             if other and other != agent:
                 return '"%s" is another agent\'s name' % name
         if agent != BOSS and agent == self.boss() and name.lower() != BOSS_NAME.lower():
             return 'you play %s, the orchestrator: its name stays (orchestrate stop gives the role up)' % BOSS_NAME
         if agent == 'user' or not self.db.execute('SELECT 1 FROM agents WHERE agent=?', (agent,)).fetchone():
             return 'no such agent'
+        was = self.db.execute('SELECT alias FROM agents WHERE agent=?', (agent,)).fetchone()[0]
         self.db.execute('UPDATE agents SET alias=? WHERE agent=?', (name or None, agent))
         new = self.handle(agent)
+        if was and was.lower() != new.lower():         # (the name it gives up still means it: in what was written
+            self.db.execute('INSERT OR REPLACE INTO past_names (name, agent) VALUES (?,?)', (was, agent))   # before,
+        self.db.execute('DELETE FROM past_names WHERE name=?', (new,))                # and for who still writes it)
         for rid, in self.db.execute("SELECT r.id FROM rooms r JOIN members m ON m.room=r.id WHERE r.kind='dm' "
                                     "AND m.agent=?", (agent,)).fetchall():
             hs = sorted(self.handle(a) for (a,) in self.db.execute('SELECT agent FROM members WHERE room=?', (rid,))
@@ -204,8 +212,27 @@ class Chat:
         self.db.commit()
         return None
 
-    def resolve(self, handle):
-        """a handle (or the first characters of a session id) -> agent id, or None"""
+    def past_from_history(self):
+        """renames made before past names were kept, from the hub's own 'X is now called Y' lines: a name an agent
+        was given and gave up again (never a session's own generic handle: another session may have it by now)"""
+        given, after = set(), {}
+        for (text,) in self.db.execute("SELECT text FROM messages WHERE kind='system' AND text LIKE '% is now called %' "
+                                       "ORDER BY id").fetchall():
+            m = re.match(r'(\S+) is now called (\S+)', text)
+            if m:
+                after[m.group(1).lower()] = m.group(2)
+                given.add(m.group(2).lower())
+        for old in after:
+            name, hops = after[old], 0
+            while name.lower() in after and hops < 50:
+                name, hops = after[name.lower()], hops + 1
+            agent = self.resolve(name, past=False)
+            if old in given and agent and agent != BOSS and self.resolve(old, past=False) is None:
+                self.db.execute('INSERT OR REPLACE INTO past_names (name, agent) VALUES (?,?)', (old, agent))
+
+    def resolve(self, handle, past=True):
+        """a handle (or the first characters of a session id, or with `past` a name the agent had before) -> agent
+        id, or None"""
         h = handle.lower()
         if h in (self.boss_name().lower(), 'orchestrator'):
             return self.boss()
@@ -216,6 +243,11 @@ class Chat:
         for agent, hd, al in rows:
             if hd.lower() == h:
                 return agent
+        if past:
+            r = self.db.execute('SELECT p.agent FROM past_names p JOIN agents a ON a.agent=p.agent WHERE p.name=?',
+                                (h,)).fetchone()
+            if r:
+                return r[0]
         rows = [(a, hd) for a, hd, al in rows]
         if len(h) >= 6:
             for agent, hd in rows:
@@ -904,9 +936,36 @@ class Chat:
         self.db.execute('UPDATE agents SET alias=NULL WHERE agent=? AND alias=? COLLATE NOCASE', (me, self.boss_name()))
         self.db.commit()
 
+    def name_now(self, author, kind, stored):
+        """the name a message's author goes by today (a message keeps the one it was posted under only when its
+        author is gone)"""
+        if kind != 'agent':
+            return stored
+        if author == BOSS:
+            return self.boss_name()
+        r = self.db.execute('SELECT COALESCE(alias, handle) FROM agents WHERE agent=?', (author,)).fetchone()
+        return r[0] if r else stored
+
+    def text_now(self, text):
+        """a message's text with the @mentions of names given up since written as those agents are called today"""
+        if '@' not in text:
+            return text
+        past = {n.lower(): a for n, a in self.db.execute('SELECT name, agent FROM past_names')}
+        if not past:
+            return text
+
+        def swap(m):
+            h = m.group(1)
+            for k in (h, h.rstrip('._-')):                     # ("... ask @old." - the full stop is not the name)
+                a = past.get(k.lower())
+                if a and self.resolve(k, past=False) is None:
+                    return '@' + self.handle(a) + h[len(k):]
+            return m.group(0)
+        return MENTION.sub(swap, text)
+
     def view(self, row):
-        return {'id': row[0], 'room': row[1], 'author': row[2], 'name': row[3], 'kind': row[4], 'text': row[5],
-                'ts': row[6]}
+        return {'id': row[0], 'room': row[1], 'author': row[2], 'name': self.name_now(row[2], row[4], row[3]),
+                'kind': row[4], 'text': self.text_now(row[5]), 'ts': row[6]}
 
     def read(self, agent, room_id, n=30, after=None, mark=True):
         if after is not None:
@@ -929,8 +988,8 @@ class Chat:
                 'SELECT i.id, i.why, m.id, m.room, m.author, m.name, m.kind, m.text, m.ts, r.name, r.kind FROM inbox i '
                 'JOIN messages m ON m.id=i.msg JOIN rooms r ON r.id=m.room WHERE i.agent=? AND i.read IS NULL '
                 'ORDER BY i.id', (agent,)):
-            out.append({'inbox': iid, 'why': why, 'room': rname, 'room_kind': rkind, 'id': mid, 'name': name,
-                        'kind': kind, 'text': text, 'ts': ts})
+            out.append({'inbox': iid, 'why': why, 'room': rname, 'room_kind': rkind, 'id': mid,
+                        'name': self.name_now(author, kind, name), 'kind': kind, 'text': self.text_now(text), 'ts': ts})
         return out
 
     def mark_inbox(self, items):
@@ -1004,12 +1063,14 @@ class Chat:
         elif op == 'chat.state':                              # (the hooks: tools/hub_hook.py)
             items = self.inbox(me)
             row = self.db.execute('SELECT alias, about, avatar, avatar_asked FROM agents WHERE agent=?', (me,)).fetchone()
-            ask = bool(not row[2] and not row[3] and msg.get('take') and msg.get('stop'))   # (once, at the first turn's end)
+            role = me == self.boss()                   # (the orchestrator's name, description and picture are fixed:
+            #  the session playing it is not asked for any - the hub refuses them, and the Stop hook kept asking)
+            ask = bool(not role and not row[2] and not row[3] and msg.get('take') and msg.get('stop'))   # (once, at the first turn's end)
             if ask:
                 self.db.execute('UPDATE agents SET avatar_asked=? WHERE agent=?', (time.time(), me))
                 self.db.commit()
             named = bool(row[0])
-            await reply({'handle': self.handle(me), 'named': named, 'described': bool(row[1]), 'unread': len(items),
+            await reply({'handle': self.handle(me), 'named': named, 'described': role or bool(row[1]), 'unread': len(items),
                          'draw': ask, 'about': self.about(me),
                          'items': items if msg.get('take') else [], 'listening': bool(self.listeners.get(me)),
                          'auto_listen': self.auto_listen,
