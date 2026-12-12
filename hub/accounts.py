@@ -404,7 +404,20 @@ class Accounts:
             raise web.HTTPFound('/login')
         return web.json_response({'ok': False, 'error': 'sign in first'}, status=401)
 
-    def routes(self, page):
+    def themed(self, page, theme):
+        """the sign-in / account page in the colours chosen in the app: the themes are taken from ui.html, so there is one list of them"""
+        ui = os.path.join(os.path.dirname(page), 'ui.html')
+        stamp = (os.path.getmtime(page), os.path.getmtime(ui))
+        if getattr(self, '_page', (None,))[0] != stamp:
+            with open(ui, encoding='utf-8') as f:
+                css = ''.join(re.findall(r'^  :root[^{\n]*\[data-theme="[^{]*\{[^}]*\}\r?\n', f.read(), re.M))
+            with open(page, encoding='utf-8') as f:
+                self._page = (stamp, f.read().replace('/*THEMES*/', css.strip(), 1))
+        name = theme() if theme else 'system'
+        return web.Response(text=self._page[1].replace('data-theme="system"', 'data-theme="%s"' % (name if re.fullmatch(r'[a-z-]+', name or '') else 'system'), 1),
+                            content_type='text/html', headers={'Cache-Control': 'no-store'})
+
+    def routes(self, page, theme=None):
         def slow(f, *a):                                  # (scrypt, off the event loop; the database stays on it)
             return asyncio.get_running_loop().run_in_executor(None, f, *a)
 
@@ -425,12 +438,12 @@ class Accounts:
         async def login_page(req):
             if not self.server or req.get('person'):
                 raise web.HTTPFound('/account' if self.server else '/')
-            return web.FileResponse(page, headers={'Cache-Control': 'no-store'})
+            return self.themed(page, theme)
 
         async def account_page(req):
             if not self.server:
                 raise web.HTTPFound('/')
-            return web.FileResponse(page, headers={'Cache-Control': 'no-store'})
+            return self.themed(page, theme)
 
         async def state(req):
             me = req.get('person')

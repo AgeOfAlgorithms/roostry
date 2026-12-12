@@ -295,6 +295,14 @@ for path, body in (('/api/settings', {'theme': 'pine'}), ('/api/chat/agent/delet
                    ('/api/schedules/save', {}), ('/api/cancel', {'id': 1}), ('/api/chat/rename', {'handle': 'bbbbbbbb', 'name': 'mine-now'})):
     s, b, *_ = http(path, body, cookie=kim)
     check('a person who is not an admin cannot call %s' % path, s == 403, (s, b))
+s, b, *_ = http('/api/settings', {'theme': 'signal', 'fs': 1}, cookie=sam)
+s2, page, *_ = http('/account', cookie=kim)
+check('the account page comes in the theme chosen in the app', s == 200 and s2 == 200 and '<html lang="en" data-theme="signal">' in page
+      and ':root[data-theme="signal"] {' in page and '/*THEMES*/' not in page, (s, s2, str(page)[:200]))
+s, b, *_ = http('/api/settings', {'theme': 'system', 'fs': 1}, cookie=sam)
+s2, page, *_ = http('/account', cookie=kim)
+check('... and with "Match Windows" it follows the PC\'s light or dark', s2 == 200 and 'data-theme="system"' in page and 'prefers-color-scheme: light' in page, str(page)[:200])
+http('/api/settings', {'theme': 'pine', 'fs': 1}, cookie=sam)
 s, b, *_ = http('/api/schedules', cookie=kim)
 check('... nor read the schedules', s == 403, s)
 s, b, *_ = http('/file?path=tools/turn.py', cookie=kim)

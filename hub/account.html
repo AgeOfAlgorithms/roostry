@@ -1,13 +1,15 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Roostry</title>
+<html lang="en" data-theme="system"><head><meta charset="utf-8"><title>Roostry</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="/favicon.ico">
 <style>
+  /*THEMES*/
+  /* (the hub puts the app's themes above and the chosen one on <html>; without one - "Match Windows" - the two below apply) */
   :root { --bg: #141a18; --panel: #1b2320; --panel2: #232d29; --line: #2f3b36; --fg: #e7e2d6; --dim: #919d97;
     --ok: #64b89b; --bad: #ef6a5a; --acc: #4fa98a; --on-acc: #0f1513; --hover: #2b3732; }
   @media (prefers-color-scheme: light) { :root { --bg: #f5f2eb; --panel: #fbf9f4; --panel2: #ece7dc; --line: #dad3c4;
     --fg: #182420; --dim: #5b6761; --ok: #2e7d5b; --bad: #b3261e; --acc: #1f5c4a; --on-acc: #f5f2eb; --hover: #e3ddd0; } }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; } input[type=checkbox] { accent-color: var(--acc); }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 "Segoe UI", system-ui, sans-serif;
     min-height: 100vh; display: flex; align-items: flex-start; justify-content: center; padding: 8vh 16px 40px; }
   main { width: 100%; max-width: 420px; }
