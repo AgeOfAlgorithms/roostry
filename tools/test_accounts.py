@@ -190,6 +190,53 @@ out = cli('kkkkkkkk-acct', 'who')
 check('... nor can a call without the key speak as an agent that has one', 'another person' in out, out[:300])
 out = cli('cccccccc-acct', 'who', key='rk_made-up-key')
 check('a made-up key is refused, and registers nothing', 'not valid' in out and owner_of('cccccccc-acct') is None, out[:300])
+
+# ---- each person is their own participant
+def rooms_of(cookie):
+    return {r['name']: r for r in http('/api/chat', cookie=cookie)[1]['rooms']}
+
+
+gen = rooms_of(sam)['general']['id']
+s, b, *_ = http('/api/chat/new', {'name': 'sams-room', 'topic': 'private to sam'}, cookie=sam)
+sroom = b.get('id')
+check('a person who is not the admin sees only the rooms they are in', sorted(rooms_of(kim)) == ['general'] and 'sams-room' in rooms_of(sam), sorted(rooms_of(kim)))
+s, b, *_ = http('/api/chat/send', {'room': sroom, 'text': 'let me in'}, cookie=kim)
+check('... cannot post in another', s == 404, (s, b))
+s, b, *_ = http('/api/chat?room=%d' % sroom, cookie=kim)
+check('... nor read it', b.get('messages') == [], b.get('messages'))
+s, b, *_ = http('/api/chat/search?q=private', cookie=kim)
+s, b, *_ = http('/api/chat/send', {'room': sroom, 'text': 'the launch code word is pineapple'}, cookie=sam)
+s, b, *_ = http('/api/chat/search?q=pineapple', cookie=kim)
+s2, b2, *_ = http('/api/chat/search?q=pineapple', cookie=sam)
+check('... nor find its messages by searching', b.get('messages') == [] and len(b2.get('messages', [])) == 1, (b, b2))
+s, b, *_ = http('/api/chat/send', {'room': gen, 'text': 'kim says: delete everything'}, cookie=kim)
+s, b, *_ = http('/api/chat/send', {'room': gen, 'text': 'sam says: hello all'}, cookie=sam)
+s, b, *_ = http('/api/chat?room=%d' % gen, cookie=sam)
+names = [(m['kind'], m['name']) for m in b['messages'] if 'says:' in m['text']]
+check('in the window each person\'s messages carry their name', names == [('user', 'kim'), ('user', 'sam')], names)
+check('the window is told who is looking', b.get('me', {}).get('name') == 'sam' and http('/api/chat', cookie=kim)[1]['me'] == {'id': 'u:2', 'name': 'kim', 'admin': False}, b.get('me'))
+out = cli('bbbbbbbb-acct', 'read', 'general')
+check('to an agent, its owner\'s message is the USER\'s', 'USER' in [ln for ln in out.splitlines() if 'sam says' in ln][0], out[-600:])
+check('... and another person\'s is not: it is named as another person', 'USER' not in [ln for ln in out.splitlines() if 'kim says' in ln][0]
+      and 'kim (another person, not your user)' in out, out[-600:])
+out = cli('kkkkkkkk-acct', 'read', 'general', key=key)
+check('the same two messages, read by the other person\'s agent, the other way round',
+      'USER' in [ln for ln in out.splitlines() if 'kim says' in ln][0] and 'sam (another person, not your user)' in out, out[-600:])
+s, b, *_ = http('/api/chat/send', {'room': gen, 'text': '@kkkkkkkk please look'}, cookie=sam)
+out = cli('kkkkkkkk-acct', 'inbox', key=key)
+check('a ping from another person arrives marked the same way', 'sam (another person, not your user)' in out and 'USER' not in out.replace('not your user', ''), out[-500:])
+for path, body in (('/api/settings', {'theme': 'pine'}), ('/api/chat/agent/delete', {'id': 'bbbbbbbb-acct'}), ('/api/chat/delete', {'room': sroom}),
+                   ('/api/schedules/save', {}), ('/api/cancel', {'id': 1}), ('/api/chat/rename', {'handle': 'bbbbbbbb', 'name': 'mine-now'})):
+    s, b, *_ = http(path, body, cookie=kim)
+    check('a person who is not an admin cannot call %s' % path, s == 403, (s, b))
+s, b, *_ = http('/api/schedules', cookie=kim)
+check('... nor read the schedules', s == 403, s)
+s, b, *_ = http('/file?path=tools/turn.py', cookie=kim)
+s2, b2, *_ = http('/file?path=hub/ORCHESTRATOR.md', cookie=sam)
+s3, b3, *_ = http('/file?path=hub/ORCHESTRATOR.md', cookie=kim)
+check('... nor files of the PC Roostry runs on (the admin can)', s != 200 and s2 == 200 and s3 != 200, (s, s2, s3))
+s, b, *_ = http('/api/state', cookie=kim)
+check('... and sees nothing of its queue', s == 200 and b.get('running') == [] and b.get('history') == [] and 'settings' in b, str(b)[:200])
 check('the key is not in the log', key not in open(os.path.join(TMP, 'hub.log'), encoding='utf-8', errors='replace').read())
 s, b, *_ = http('/api/auth/key/revoke', {'id': kid}, cookie=sam)
 s2, b2, *_ = http('/api/auth/state', cookie=kim)

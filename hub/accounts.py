@@ -31,6 +31,12 @@ RESERVED = {'user', 'system', 'hub', 'orchestrator', 'admin', 'everyone', 'here'
 MIN_PW, MAX_PW = 10, 256
 OPEN = ('/login', '/favicon.ico', '/logo.svg', '/api/up', '/api/auth/state', '/api/auth/login', '/api/auth/signup')   # (no session needed)
 LOCAL = ('127.0.0.1', '::1')
+# What a person who is not an admin may call: their rooms and their own account. Everything else (the queue, folders,
+# settings, schedules, the library, removing agents and rooms) acts on the PC Roostry runs on, which is the admin's.
+MEMBER = {'GET': ('/', '/favicon.ico', '/logo.svg', '/account', '/login', '/api/up', '/api/state', '/api/chat', '/api/avatar',
+                  '/api/chat/search', '/file'),
+          'POST': ('/api/chat/send', '/api/chat/new', '/api/chat/quick', '/api/chat/fav', '/api/chat/order', '/api/chat/invite',
+                   '/api/upload')}
 
 
 def digest(token):
@@ -275,6 +281,9 @@ class Accounts:
             if req.headers.get('X-Hub') != '1' or (origin and origin.split('://', 1)[-1] != req.host):
                 return web.json_response({'ok': False, 'error': 'not from this hub\'s page'}, status=403)
         req['person'] = self.who(req)
+        if req['person'] and not req['person']['admin'] and not (
+                req.path in MEMBER.get(req.method, ()) or req.path.startswith(('/api/auth/', '/vendor/'))):
+            return web.json_response({'ok': False, 'error': 'only an admin of this Roostry can do that'}, status=403)
         if req['person'] or req.path in OPEN:
             return await handler(req)
         if req.method == 'GET' and not req.path.startswith('/api/'):

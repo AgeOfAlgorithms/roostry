@@ -749,8 +749,11 @@ def make_app(hub):
     async def icon(_):
         return web.FileResponse(os.path.join(HERE, 'roostry.ico'))
 
-    async def state(_):
-        return web.json_response(hub.state(), headers={'Cache-Control': 'no-store'})
+    async def state(req):
+        st = hub.state()
+        if not (req.get('person') or {}).get('admin', True):         # (what runs on the admin's PC is the admin's to see)
+            st.update(running=[], waiting=[], history=[], sessions=[], kinds=[])
+        return web.json_response(st, headers={'Cache-Control': 'no-store'})
 
     async def exe_icon(req):
         exe = req.query.get('exe', '')
