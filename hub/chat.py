@@ -115,7 +115,7 @@ class Chat:
         self.auto_listen = cfg.get('auto_listen', True)       # (the Stop hook asks sessions to keep a listener)
 
     # -- who ---------------------------------------------------------------------------------------------------
-    def identify(self, msg):
+    def identify(self, msg, owner='user'):
         """the caller's agent id; keeps its handle (the name others mention it by) up to date"""
         agent = str(msg.get('agent') or '?')[:80]
         label = str(msg.get('label') or agent)[:60]
@@ -142,8 +142,8 @@ class Chat:
             self.hub.seen(agent, label)
         else:
             self.db.commit()
-        if new:
-            g = self.room('general')
+        if new and owner == 'user':                    # (#general holds the hub's notices of the admin's agents: the
+            g = self.room('general')                   #  admin's and their agents' only - the user, 2026-12-12)
             if g and not self.is_kicked(g['id'], agent):
                 self.join(g['id'], agent, caught_up=True)
                 self.db.commit()
@@ -166,9 +166,6 @@ class Chat:
         self.db.execute('UPDATE agents SET last=? WHERE agent=? AND last<?', (time.time(), pid, time.time() - 3600))   # (still around)
         if pid != 'user' and not self.db.execute('SELECT 1 FROM agents WHERE agent=?', (pid,)).fetchone():
             self.db.execute("INSERT INTO agents (agent, handle, kind, last) VALUES (?,?,'user',?)", (pid, person['name'], time.time()))
-            g = self.room('general')
-            if g:
-                self.join(g['id'], pid, caught_up=True)
             self.db.commit()
         return pid
 
@@ -1090,7 +1087,7 @@ class Chat:
                               'device key it first came with'}
         if op not in ('chat.wake_listen', 'chat.wake_ack') and (self.owner(str(msg.get('agent') or '?')[:80]) or owner) != owner:
             return await reply(NOT_OWNER)
-        me = None if op in ('chat.wake_listen', 'chat.wake_ack') else self.identify(msg)   # (an adapter's bridge is
+        me = None if op in ('chat.wake_listen', 'chat.wake_ack') else self.identify(msg, owner)   # (an adapter's bridge is
                                                                                            #  no agent: not listed)
         if me and me != BOSS:
             if (self.owner(me) or owner) != owner:

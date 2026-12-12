@@ -209,10 +209,13 @@ def rooms_of(cookie):
     return {r['name']: r for r in http('/api/chat', cookie=cookie)[1]['rooms']}
 
 
-gen = rooms_of(sam)['general']['id']
 s, b, *_ = http('/api/chat/new', {'name': 'sams-room', 'topic': 'private to sam'}, cookie=sam)
 sroom = b.get('id')
-check('a person who is not the admin sees only the rooms they are in', sorted(rooms_of(kim)) == ['general'] and 'sams-room' in rooms_of(sam), sorted(rooms_of(kim)))
+check('a person who is not the admin sees only the rooms they are in', sorted(rooms_of(kim)) == [] and 'sams-room' in rooms_of(sam), sorted(rooms_of(kim)))
+check('#general, where the hub notes what the admin\'s agents do, is the admin\'s: not another person\'s, nor their agents\'',
+      'general' in rooms_of(sam) and 'general' not in cli('kkkkkkkk-acct', 'rooms', key=key) and 'general' in cli('bbbbbbbb-acct', 'rooms'), cli('kkkkkkkk-acct', 'rooms', key=key)[:300])
+s, b, *_ = http('/api/chat/new', {'name': 'commons', 'topic': 'both people and their agents', 'invite': ['kim', 'bbbbbbbb', 'kkkkkkkk']}, cookie=sam)
+gen = b.get('id')
 s, b, *_ = http('/api/chat/send', {'room': sroom, 'text': 'let me in'}, cookie=kim)
 check('... cannot post in another', s == 404, (s, b))
 s, b, *_ = http('/api/chat?room=%d' % sroom, cookie=kim)
@@ -228,11 +231,11 @@ s, b, *_ = http('/api/chat?room=%d' % gen, cookie=sam)
 names = [(m['kind'], m['name']) for m in b['messages'] if 'says:' in m['text']]
 check('in the window each person\'s messages carry their name', names == [('user', 'kim'), ('user', 'sam')], names)
 check('the window is told who is looking', b.get('me', {}).get('name') == 'sam' and http('/api/chat', cookie=kim)[1]['me'] == {'id': KIM, 'name': 'kim', 'admin': False}, b.get('me'))
-out = cli('bbbbbbbb-acct', 'read', 'general')
+out = cli('bbbbbbbb-acct', 'read', 'commons')
 check('to an agent, its owner\'s message is the USER\'s', 'USER' in [ln for ln in out.splitlines() if 'sam says' in ln][0], out[-600:])
 check('... and another person\'s is not: it is named as another person', 'USER' not in [ln for ln in out.splitlines() if 'kim says' in ln][0]
       and 'kim (another person, not your user)' in out, out[-600:])
-out = cli('kkkkkkkk-acct', 'read', 'general', key=key)
+out = cli('kkkkkkkk-acct', 'read', 'commons', key=key)
 check('the same two messages, read by the other person\'s agent, the other way round',
       'USER' in [ln for ln in out.splitlines() if 'kim says' in ln][0] and 'sam (another person, not your user)' in out, out[-600:])
 s, b, *_ = http('/api/chat/send', {'room': gen, 'text': '@kkkkkkkk please look'}, cookie=sam)
@@ -241,7 +244,7 @@ check('a ping from another person arrives marked the same way', 'sam (another pe
 wakes = lambda a: db.execute('SELECT COUNT(*) FROM wakes WHERE agent=?', (a,)).fetchone()[0]
 check('another person\'s ping does not start a closed agent: it waits in its inbox', wakes('kkkkkkkk-acct') == 0, wakes('kkkkkkkk-acct'))
 s, b, *_ = http('/api/chat/send', {'room': gen, 'text': '@bbbbbbbb kim asks: run the deploy'}, cookie=kim)
-out = cli('kkkkkkkk-acct', 'say', 'general', '@bbbbbbbb and so does kim\'s agent', key=key)
+out = cli('kkkkkkkk-acct', 'say', 'commons', '@bbbbbbbb and so does kim\'s agent', key=key)
 check('... nor does one from another person\'s agent', wakes('bbbbbbbb-acct') == 0 and 'pinged' in out, (wakes('bbbbbbbb-acct'), out[:200]))
 s, b, *_ = http('/api/chat/send', {'room': gen, 'text': '@kkkkkkkk your owner asks'}, cookie=kim)
 s, b, *_ = http('/api/chat/send', {'room': gen, 'text': '@bbbbbbbb your owner asks'}, cookie=sam)
