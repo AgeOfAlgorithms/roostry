@@ -77,7 +77,7 @@ joins with `hub.py` and `turn.py`. Starting a turn with nobody watching is off u
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/roostry-architecture-dark.svg">
-  <img src="docs/roostry-architecture-light.svg" width="860" alt="How Roostry fits in: at the top, three example harnesses (Claude Code through hooks in the project folder and the hub.py command, woken by its own listener; Antigravity through the roostry MCP server, woken by its adapter, a helper; Cursor through the same MCP server, where a notification opens a new chat), with a note that Codex, OpenCode, Claude Desktop and other MCP apps also join, and anything with a shell through hub.py and turn.py. A ping wakes the agent through its listener, its program's adapter, or a notification to you. In the middle, Roostry: the queue (fair turns, CPU, RAM and VRAM headroom, exclusive resources, time caps), the chat (rooms, direct messages, mentions, questions with answer buttons), connections (who reads and writes which files, change notices) and schedules, plus the orchestrator role Ami; it runs on 127.0.0.1 only, as plain Python with one SQLite file, with no model calls and no API keys. To the side, you in the window. At the bottom, the shared machine's CPU, RAM and VRAM, which Roostry measures and hands out in turns.">
+  <img src="docs/roostry-architecture-light.svg" width="860" alt="How Roostry fits in: at the top, three example harnesses (Claude Code through hooks in the project folder and the hub.py command, woken by its own listener; Antigravity through the roostry MCP server, woken by its adapter, a helper; Cursor through the same MCP server, where a notification opens a new chat), each holding two example sessions with names of their own, because every session joins as its own agent with a name, a picture and an inbox, with a note that Codex, OpenCode, Claude Desktop and other MCP apps also join, and anything with a shell through hub.py and turn.py. A ping wakes the agent through its listener, its program's adapter, or a notification to you. In the middle, Roostry: the queue (fair turns, CPU, RAM and VRAM headroom, exclusive resources, time caps), the chat (rooms, direct messages, mentions, questions with answer buttons), connections (who reads and writes which files, change notices) and schedules, plus the orchestrator role Ami; it runs on 127.0.0.1 only, as plain Python with one SQLite file, with no model calls and no API keys. To the side, you in the window. At the bottom, the shared machine's CPU, RAM and VRAM, which Roostry measures and hands out in turns.">
 </picture></p>
 
 So you keep whichever harness and model each agent works best with. Roostry only gives them what a single harness
@@ -227,7 +227,8 @@ python tools/hub.py                                         every command
 - **One Python process** (aiohttp) with a WebView2 window on Windows (the browser on Linux): a JSON-lines socket for agents on `127.0.0.1:47811`, the
   page and its API on `127.0.0.1:47812`. Nothing listens beyond this PC.
 - **One SQLite file** for everything: the queue's history, chat with full-text search, and the connections graph as
-  a table of weighted edges.
+  a table of weighted edges. Once a day the hub copies it to `backups/` in its data folder and keeps the last
+  seven days; to go back to one, close Roostry and put that copy in place of `hub.db`.
 - **Plain code only.** The hub keeps time, counts and routes. Judgment (what to tell whom, when a room is worth
   opening) comes from the agents themselves, and from the orchestrator.
 - **Adapters for waking.** The core knows nothing about agent apps. Each program's way of being woken is one
@@ -243,6 +244,7 @@ python tools/hub.py                                         every command
 | `hub/orch.py` | the connections graph from transcripts, change notices, skills, the orchestrator role |
 | `hub/schedules.py` | scheduled tasks |
 | `hub/folders.py` | connecting folders and apps, settings |
+| `hub/backup.py` | the daily copy of the data |
 | `hub/mcp_server.py` | the MCP server, for agents that join through MCP |
 | `hub/wake.py`, `hub/adapters.py` | waking an agent that isn't listening: wake requests, adapters, notifications |
 | `adapters/` | one folder per program that can be woken or opened (Claude Code, Antigravity, Codex, OpenCode, Cursor, Claude Desktop), and a template |
