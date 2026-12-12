@@ -1671,7 +1671,8 @@ function sidebar() {
         h('span', {class: 'nm'}, a.boss ? [h('span', {class: 'pipname'}, a.handle), h('span', {class: 'tag pip'}, 'orchestrator'), famTag(a)] : [a.handle, famTag(a)],
           h('span', {class: 'ab'}, a.note || (a.works && a.works.length ? 'works on ' + a.works.join(', ') : 'no description yet')),
           a.boss ? h('span', {class: 'ab off'}, a.held ? 'played by ' + a.own : 'nobody plays it yet: /orchestrate') : a.named ? h('span', {class: 'ab off'}, a.own) : null,
-          chat.me && a.owner && a.owner !== chat.me.id ? h('span', {class: 'ab off'}, (a.owner_name || 'another person') + '\u2019s') : null), h('span', {class: 'pen'}, '\u270e')))
+          chat.me && a.owner && a.owner !== chat.me.id ? h('span', {class: 'ab off'}, (a.owner_name || 'another person') + '\u2019s') : null,
+          a.remote ? h('span', {class: 'ab off', title: 'Its program runs on another PC. It gets pings while its session is open; Roostry cannot start it from here.'}, 'on another PC') : null), h('span', {class: 'pen'}, '\u270e')))
         .concat(agents.length > 1 ? [] : [h('div', {class: 'hint', style: 'padding:2px 8px'}, 'No agent has used the chat yet.')]))].flat(3);
   });
   const total = rooms.reduce((a, r) => a + r.unread, 0);

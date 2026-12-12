@@ -446,7 +446,87 @@ req = urllib.request.Request('https://localhost:%d/api/auth/login' % (PORT + 2),
 with urllib.request.urlopen(req, timeout=10, context=ctx) as r:
     sc = r.headers.get('Set-Cookie') or ''
 check('a cookie given over https is sent back over https only', 'Secure' in sc and 'HttpOnly' in sc, sc[:120])
+
+# ---- an agent on another PC: through that https port, with its person's device key and the certificate's fingerprint
+URL = 'https://127.0.0.1:%d' % (PORT + 2)
+FAR_HOME = os.path.join(TMP, 'otherpc')
+s, b, *_ = http('/api/auth/key', {'label': 'laptop'}, cookie=kim)
+key, kid = b.get('key'), b.get('id')
+
+
+def far(agent, *args, k=key, fp=None, linked=False):
+    env = dict(BASE, CLAUDE_CODE_SESSION_ID=agent, ROOSTRY_HOME=FAR_HOME, TURN_PORT='1')   # (no hub on "that PC")
+    if not linked:
+        env.update(ROOSTRY_SERVER=URL, ROOSTRY_FINGERPRINT=fp or net['fingerprint'])
+        if k:
+            env['ROOSTRY_KEY'] = k
+    r = subprocess.run([PY, HUBCLI] + list(args), env=env, capture_output=True, text=True, timeout=60)
+    return r.stdout + r.stderr
+
+
+out = far('rrrrrrrr-acct', 'who')
+handle = (re.search(r'you are @(\S+)', out) or [None, '?'])[1].rstrip('.,')
+check('an agent on another PC joins through the https port with its person\'s device key, and is that person\'s',
+      'you are @' in out and owner_of('rrrrrrrr-acct') == KIM
+      and db.execute("SELECT remote FROM agents WHERE agent='rrrrrrrr-acct'").fetchone()[0] == 1, out[:300])
+ag = {a['id']: a for a in http('/api/chat', cookie=sam)[1]['agents']}
+check('... and the window knows it is on another PC', ag.get('rrrrrrrr-acct', {}).get('remote') is True
+      and not ag.get('kkkkkkkk-acct', {}).get('remote'), ag.get('rrrrrrrr-acct'))
+out = far('ssssrrrr-acct', 'who', k='rk_not-a-key')
+check('a wrong key is refused', 'device key is not valid' in out and owner_of('ssssrrrr-acct') is None, out[:300])
+out = far('ssssrrrr-acct', 'who', k=None)
+check('no key is refused: only on the hub\'s own PC is an agent without one the admin\'s',
+      'device key is not valid' in out and owner_of('ssssrrrr-acct') is None, out[:300])
+out = far('rrrrrrrr-acct', 'who', fp='AA:' * 31 + 'AA')
+check('a server that shows another certificate than the linked one is not talked to', 'another certificate' in out, out[:300])
+out = far('bbbbbbbb-acct', 'who')
+check('it cannot speak as an agent of another person', 'another person' in out, out[:300])
+out = far('rrrrrrrr-acct', 'usage') + far('rrrrrrrr-acct', 'digest')
+check('only the chat is open to it: not this PC\'s plan limits, nor the work log',
+      'not available from another PC' in out and 'the server\'s own' in out, out[:400])
+http('/api/chat/invite', {'room': gen, 'invite': [handle]}, cookie=sam)
+out = far('rrrrrrrr-acct', 'say', 'commons', 'hello from the other PC')
+check('it writes in its rooms', 'hello from the other PC' in [m['text'] for m in http('/api/chat?room=%d' % gen, cookie=sam)[1]['messages']], out[:300])
+lis = subprocess.Popen([PY, HUBCLI, 'listen', '--minutes', '1'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                       env=dict(BASE, CLAUDE_CODE_SESSION_ID='rrrrrrrr-acct', ROOSTRY_HOME=FAR_HOME, TURN_PORT='1',
+                                ROOSTRY_SERVER=URL, ROOSTRY_FINGERPRINT=net['fingerprint'], ROOSTRY_KEY=key))
+check('it listens from there', wait_for(lambda: any(a['id'] == 'rrrrrrrr-acct' and a['listening'] for a in http('/api/chat', cookie=sam)[1]['agents'])))
+http('/api/chat/send', {'room': gen, 'text': '@%s a ping across the network' % handle}, cookie=kim)
+try:
+    heard = lis.communicate(timeout=20)[0]
+except subprocess.TimeoutExpired:
+    lis.kill()
+    heard = 'no answer'
+check('... and a ping reaches its listener', 'a ping across the network' in heard, heard[:300])
+check('... which, gone, is no longer listed as listening',
+      wait_for(lambda: not any(a['id'] == 'rrrrrrrr-acct' and a['listening'] for a in http('/api/chat', cookie=sam)[1]['agents'])))
+http('/api/chat/send', {'room': gen, 'text': '@%s and one while you are away' % handle}, cookie=kim)
+time.sleep(1.5)
+check('its owner\'s ping does not try to start it: its program is on another PC', wakes('rrrrrrrr-acct') == 0, wakes('rrrrrrrr-acct'))
+check('... it waits in its inbox', 'while you are away' in far('rrrrrrrr-acct', 'inbox'))
+out = far('rrrrrrrr-acct', 'link', URL, '--key', 'rk_not-a-key', '--yes', linked=True)
+check('linking a PC tries the key first: a wrong one links nothing',
+      'device key is not valid' in out and not os.path.exists(os.path.join(FAR_HOME, 'server.json')), out[:300])
+out = far('rrrrrrrr-acct', 'link', URL, '--key', key, '--fingerprint', 'AA:' * 31 + 'AA', linked=True)
+check('... nor does a fingerprint that is not the server\'s', 'another certificate' in out and not os.path.exists(os.path.join(FAR_HOME, 'server.json')), out[:300])
+out = far('rrrrrrrr-acct', 'link', URL, '--key', key, '--yes', linked=True)
+check('linking shows the server\'s fingerprint to compare, and keeps the link',
+      net['fingerprint'] in out and 'linked' in out and json.load(open(os.path.join(FAR_HOME, 'server.json')))['fingerprint'] == net['fingerprint'], out[:400])
+out = far('rrrrrrrr-acct', 'who', linked=True) + far('rrrrrrrr-acct', 'link', linked=True)
+check('a linked PC\'s agents talk to that server from then on', 'you are @' + handle in out and URL in out, out[:300])
+os.makedirs(os.path.join(TMP, 'farproj'), exist_ok=True)
+out = far('rrrrrrrr-acct', 'hooks', os.path.join(TMP, 'farproj'), linked=True)
+st_file = os.path.join(TMP, 'farproj', '.claude', 'settings.local.json')
+check('a folder on that PC gets the hooks without a Roostry window there',
+      os.path.exists(st_file) and all(e in json.load(open(st_file))['hooks'] for e in ('SessionStart', 'UserPromptSubmit', 'Stop')), out[:300])
+out = far('rrrrrrrr-acct', 'unlink', linked=True)
+check('unlink forgets the link and the key', not os.path.exists(os.path.join(FAR_HOME, 'server.json')), out)
+http('/api/auth/key/revoke', {'id': kid}, cookie=kim)
+out = far('rrrrrrrr-acct', 'who')
+check('a revoked key ends that PC\'s access', 'device key is not valid' in out, out[:300])
+
 s, b, *_ = http('/api/auth/network', {'on': False}, cookie=sam)
+check('with the switch off, another PC reaches nothing', not port_open(PORT + 2) and 'no answer from the Roostry server' in far('rrrrrrrr-acct', 'who'))
 check('the admin switches it off again', s == 200 and not port_open(PORT + 2), (s, b))
 
 # ---- closing an account, changing a password

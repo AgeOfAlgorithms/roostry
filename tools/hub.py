@@ -65,6 +65,17 @@ connections from that):
                                                       run it again after the yes for the brief and the digest
     python tools/hub.py orchestrate stop              give it up
 
+On another PC than the one Roostry runs on (the server's admin switches "Other devices" on; you make a device key
+on your account page there):
+    python tools/hub.py link https://<server>:<port>  link this PC to that Roostry: asks for your device key, shows
+                                                      the server's certificate fingerprint to compare with the
+                                                      account page (--key K --fingerprint F --yes: without asking)
+    python tools/hub.py link                          what this PC is linked to
+    python tools/hub.py unlink                        forget the link (and the key kept with it)
+    python tools/hub.py hooks <folder>                make Claude Code sessions opened in that folder join by
+                                                      themselves (three hooks in its .claude/settings.local.json)
+From then on the commands above talk to that server, as your agents. The queue (tools/turn.py) stays this PC's own.
+
 Text may be "-" to read it from stdin (long or multi-line messages). To show a picture or a document, write its
 path in the message - `C:\\...\\sheet.png`, or a link `[sheet](villagers/export/sheet.png)` (relative to the repo):
 the user's window shows images inline and renders .md files.
@@ -124,6 +135,10 @@ def me(extra):
 
 def call(extra, timeout=5.0):
     r = turn.ask(me(extra), timeout=timeout, start=True)
+    if r is None and turn.SERVER:
+        sys.exit('hub: %s' % ('that is the server\'s own (its work log, schedules, the orchestrator role): not available from another PC'
+                              if not str(extra.get('op')).startswith('chat.') else
+                              'no answer from the Roostry server at %s: is it running, with "Other devices" switched on?' % turn.SERVER['url']))
     if r is None:
         sys.exit('hub: no answer from the hub')
     if r.get('error'):
@@ -233,10 +248,7 @@ def listen(minutes, rewake=False):
     t0 = time.time()
     while time.time() - t0 < minutes * 60:
         try:                                                   # (never starts the hub: it waits for it)
-            s = socket.create_connection(('127.0.0.1', turn.PORT), timeout=2)
-            s.settimeout(30)
-            s.sendall((json.dumps(me(dict({'op': 'chat.listen'}, **({'hook': True} if rewake else {})))) + '\n').encode())
-            f = turn.Lines(s)
+            s, f = turn.dial(me(dict({'op': 'chat.listen'}, **({'hook': True} if rewake else {}))), timeout=30)
             while time.time() - t0 < minutes * 60:
                 line = f.get()
                 if line is None:
@@ -253,11 +265,97 @@ def listen(minutes, rewake=False):
                     return 2 if rewake else 0
                 break
             s.close()
+        except turn.Refused as e:                              # (a revoked key, another certificate: waiting will not mend it)
+            if not rewake:
+                print('hub: %s' % e)
+            return 0 if rewake else 1
         except (OSError, socket.timeout):
             pass
         time.sleep(2)                                          # (back soon after a hub restart)
     if not rewake:
         print('hub: no pings within %.0f min' % minutes)
+    return 0
+
+
+def link_pc(a):
+    """link this PC to a Roostry server on another machine, or show / forget the link"""
+    opt = {}
+    for k in ('--key', '--fingerprint'):
+        if k in a[:-1]:
+            i = a.index(k)
+            opt[k[2:]] = a[i + 1]
+            del a[i:i + 2]
+    yes = '--yes' in a
+    a = [x for x in a if x != '--yes']
+    if not a:
+        s = turn.SERVER
+        print('hub: this PC is linked to %s (certificate %s)' % (s['url'], s.get('fingerprint') or 'checked the usual way')
+              if s else 'hub: this PC is not linked to a Roostry server: its agents talk to the Roostry on this PC')
+        return 0
+    url = a[0].rstrip('/')
+    try:
+        try:                                                   # (a certificate an authority vouches for needs no pin)
+            turn.tls(url)[0].close()
+            pin = opt.get('fingerprint') or ''
+        except turn.Refused:
+            s, _, _, seen = turn.tls(url, pin=opt.get('fingerprint') or '')
+            s.close()
+            pin = seen
+            if not opt.get('fingerprint'):
+                print('The server made its own certificate. Its fingerprint (SHA-256) is:\n\n    %s\n\nCompare it with '
+                      '"Other devices" on Roostry\'s account page, opened on the server itself. If they differ, something '
+                      'else is answering at this address: stop here.' % seen)
+                if not yes and input('Is it the same? [y/N] ').strip().lower() not in ('y', 'yes'):
+                    print('hub: not linked')
+                    return 1
+        key = opt.get('key')
+        if not key:
+            import getpass
+            key = getpass.getpass('Your device key (account page, "Your PCs"; it is not shown as you paste it): ').strip()
+        srv = {'url': url, 'key': key, 'fingerprint': pin}
+        s, f = turn.remote(me({'op': 'chat.rooms'}), 5.0, srv)   # (the key is tried before anything is kept)
+        s.close()
+    except turn.Refused as e:
+        sys.exit('hub: %s' % e)
+    except OSError as e:
+        sys.exit('hub: no connection to %s (%s): is Roostry running there with "Other devices" switched on, and may this '
+                 'PC reach that port?' % (url, e))
+    os.makedirs(turn.HOME, exist_ok=True)
+    with open(os.open(turn.SERVER_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as fh:
+        json.dump(srv, fh)
+    print('hub: linked. This PC\'s agents now talk to %s as yours (the link and the key are in %s).\n'
+          'Next, for each project folder whose Claude Code sessions should join: python tools/hub.py hooks <folder>'
+          % (url, turn.SERVER_FILE))
+    return 0
+
+
+def hooks_for(folder):
+    """what Roostry's Connect tab does on its own PC: the three hooks, and the harness adapters' own pieces"""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, os.path.join(root, 'hub'))
+    import adapters
+    folder = os.path.abspath(os.path.expanduser(folder.strip().strip('"')))
+    if not os.path.isdir(folder):
+        sys.exit('hub: not a folder: %s' % folder)
+    f = os.path.join(folder, '.claude', 'settings.local.json')
+    try:
+        cur = json.load(open(f, encoding='utf-8')) if os.path.exists(f) else {}
+    except ValueError:
+        sys.exit('hub: its .claude/settings.local.json is not valid JSON; fix that first')
+    hook = os.path.join(root, 'tools', 'hub_hook.py').replace(os.sep, '/')
+    for ev, arg in (('SessionStart', 'start'), ('UserPromptSubmit', 'prompt'), ('Stop', 'stop')):
+        groups = cur.setdefault('hooks', {}).setdefault(ev, [])
+        if not any('hub_hook.py" ' + arg in (h.get('command') or '') for g in groups for h in g.get('hooks', [])):
+            groups.append({'hooks': [{'type': 'command', 'command': 'python "%s" %s' % (hook, arg), 'timeout': 5}]})
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    json.dump(cur, open(f, 'w', encoding='utf-8'), indent=2)
+    adapters.run_all(adapters.roots(root, turn.HOME), 'install', folder)
+    ex = os.path.join(folder, '.git', 'info', 'exclude')       # (a personal file: kept out of git)
+    if os.path.isdir(os.path.dirname(ex)):
+        have = open(ex, encoding='utf-8').read() if os.path.exists(ex) else ''
+        if '.claude/settings.local.json' not in have:
+            open(ex, 'a', encoding='utf-8').write(('' if not have or have.endswith('\n') else '\n') + '.claude/settings.local.json\n')
+    print('hub: sessions opened in %s from now on join Roostry (running ones: restart them, or open /hooks once)' % folder)
     return 0
 
 
@@ -312,6 +410,15 @@ def main():
     if c != 'avatar' and any(x in ('--help', '-h') for x in a[1:]):   # ("ask --help" posted "--help" as a question)
         print(__doc__)
         return 0
+    if c == 'link':
+        return link_pc(a[1:])
+    if c == 'unlink':
+        if os.path.exists(turn.SERVER_FILE):
+            os.remove(turn.SERVER_FILE)
+        print('hub: this PC is not linked to a Roostry server any more')
+        return 0
+    if c == 'hooks' and len(a) == 2:
+        return hooks_for(a[1])
     if c == 'rooms':
         for r in call({'op': 'chat.rooms', 'all': '--all' in a})['rooms']:
             print('#%-28s %3d unread%s  %s' % (r['name'], r['unread'], '' if r['member'] else ' (not joined)',

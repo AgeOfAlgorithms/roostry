@@ -778,10 +778,49 @@ def make_app(hub):
         body = await req.json()
         return web.json_response({'ok': await hub.cancel(int(body.get('id') or 0))})
 
+    REMOTE_NO = ('chat.wake_listen', 'chat.wake_ack', 'chat.usage')   # (adapters and the plan limits: this PC's own)
+
+    async def agent(req):
+        """An agent on another PC (tools/turn.py with a linked server): one message in, the hub's answer lines out,
+        the same as on the local socket. What sets it apart: it must carry a valid device key (without one a message
+        on the socket is the admin's own agent's), only the chat is open to it, and the agent is marked as remote."""
+        try:
+            msg = json.loads(await req.read())
+        except ValueError:
+            msg = None
+        if not isinstance(msg, dict) or not isinstance(msg.get('key'), str) or not hub.accounts.owner_of_key(msg['key']):
+            return web.json_response({'error': "this PC's device key is not valid (revoked, or its account is closed): "
+                                               "make a new one on Roostry's account page and link again"}, status=403)
+        op = str(msg.get('op') or '')
+        if not op.startswith('chat.') or op in REMOTE_NO:
+            return web.json_response({'error': '%s is not available from another PC' % (op or 'that')}, status=400)
+        msg['remote'] = True
+        r, w = await asyncio.open_connection('127.0.0.1', PORT)
+        resp = web.StreamResponse(headers={'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store'})
+        try:
+            w.write((json.dumps(msg) + '\n').encode())
+            await w.drain()
+            await resp.prepare(req)
+            while True:
+                try:
+                    line = await asyncio.wait_for(r.readline(), 1.0)
+                except asyncio.TimeoutError:              # (a listener waits here; when its PC goes away, so does this)
+                    if req.transport is None or req.transport.is_closing():
+                        break
+                    continue
+                if not line:
+                    break
+                await resp.write(line)
+        except (OSError, ConnectionError):
+            pass
+        finally:
+            w.close()
+        return resp
+
     app = web.Application(client_max_size=110 * 1024 * 1024, middlewares=[hub.accounts.middleware])
     app.router.add_static('/vendor', os.path.join(HERE, 'vendor'))
     app.add_routes([web.get('/', page), web.get('/favicon.ico', icon), web.get('/api/state', state),
-                    web.get('/api/exeicon', exe_icon), web.post('/api/cancel', cancel)] + hub.accounts.routes(os.path.join(HERE, 'account.html')) + hub.chat.routes() + hub.folders.routes() + hub.orch.routes() + hub.sched.routes())
+                    web.get('/api/exeicon', exe_icon), web.post('/api/cancel', cancel), web.post('/api/agent', agent)] + hub.accounts.routes(os.path.join(HERE, 'account.html')) + hub.chat.routes() + hub.folders.routes() + hub.orch.routes() + hub.sched.routes())
     return app
 
 

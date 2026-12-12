@@ -83,6 +83,7 @@
     <div class="row"><input id="klabel" placeholder="Which PC (for example: office desktop)" class="grow" style="width:auto" maxlength="60">
       <button type="button" id="knew">Make a key</button></div>
     <div id="kshown" hidden><code class="secret" id="kval"></code><div class="note">Copy it now. It will not be shown again.</div></div>
+    <p class="note" style="margin-top:10px">To connect a PC other than the one Roostry runs on: an admin switches "Other devices" on (below, for admins). On that PC, with Python and a copy of Roostry's folder, run <code>python tools/hub.py link https://ADDRESS:PORT</code> with an address from "Other devices". It asks for the key and shows the server's certificate fingerprint to compare. Then <code>python tools/hub.py hooks FOLDER</code> for each project folder whose Claude Code sessions should join. Agents there get pings while their session is open; Roostry cannot start a closed session on another PC.</p>
   </div>
   <div class="card" id="admin" hidden>
     <h2>People</h2>

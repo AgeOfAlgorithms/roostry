@@ -26,9 +26,11 @@ environment; runners with their own `.testlock` code skip it then. Exit code: th
 Stdlib only, any Python. The hub itself needs the conda env `hub`. Test knobs (environment): TURN_PORT, TURN_DIR,
 TURN_TEST=1, HUB_FAKE_SYS (see hub/hub.py).
 """
+import hashlib
 import json
 import os
 import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -36,7 +38,27 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = int(os.environ.get('TURN_PORT', '47811'))
-KEY = os.environ.get('ROOSTRY_KEY') or None     # (a person's device key, from Roostry's account page; none on the hub's own PC)
+HOME = os.environ.get('ROOSTRY_HOME') or os.path.join(os.path.expanduser('~'), '.roostry')
+SERVER_FILE = os.path.join(HOME, 'server.json')
+
+
+def server():
+    """The Roostry server this PC's agents belong to (`python tools/hub.py link`): {'url', 'key', 'fingerprint'}, or
+    None when Roostry runs on this PC. Then the chat goes to that server, over https, with the person's device key;
+    the queue stays on this PC."""
+    if os.environ.get('ROOSTRY_SERVER'):
+        return {'url': os.environ['ROOSTRY_SERVER'].rstrip('/'), 'key': os.environ.get('ROOSTRY_KEY'),
+                'fingerprint': os.environ.get('ROOSTRY_FINGERPRINT')}
+    try:
+        d = json.load(open(SERVER_FILE, encoding='utf-8'))
+        return d if isinstance(d, dict) and d.get('url') else None
+    except (OSError, ValueError):
+        return None
+
+
+SERVER = server()
+KEY = os.environ.get('ROOSTRY_KEY') or (SERVER or {}).get('key') or None   # (a person's device key, from Roostry's
+#  account page; none on the hub's own PC)
 HUB = os.path.join(ROOT, 'hub', 'hub.py')
 CAP_DEFAULT, CAP_MAX = 10 * 60, 20 * 60
 
@@ -105,19 +127,106 @@ class Lines:
         return line.decode() + '\n'
 
 
+class Refused(Exception):
+    """the server would not take it, in words for the person at this PC"""
+
+
+def fingerprint(der):
+    h = hashlib.sha256(der).hexdigest().upper()
+    return ':'.join(h[i:i + 2] for i in range(0, len(h), 2))
+
+
+def tls(url, pin=None, timeout=5.0):
+    """-> (a TLS socket to the server, host, port, the fingerprint of its certificate). With a pin (the fingerprint
+    this PC was linked with) the certificate must be that one; a server of a home or office network has one it made
+    itself, which no authority vouches for. Without a pin the usual checks apply."""
+    from urllib.parse import urlparse
+    u = urlparse(url)
+    if u.scheme != 'https' or not u.hostname:
+        raise Refused('the server\'s address starts with https:// (%s)' % url)
+    host, port = u.hostname, u.port or 443
+    ctx = ssl.create_default_context()
+    if pin is not None:
+        ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    try:
+        s = ctx.wrap_socket(socket.create_connection((host, port), timeout=timeout), server_hostname=host)
+    except ssl.SSLError as e:
+        raise Refused('the server\'s certificate was not accepted (%s). Link this PC with the fingerprint shown on '
+                      'Roostry\'s account page: python tools/hub.py link' % (getattr(e, 'reason', None) or 'TLS error'))
+    seen = fingerprint(s.getpeercert(True))
+    if pin and seen.replace(':', '') != pin.replace(':', '').replace(' ', '').upper():
+        s.close()
+        raise Refused('the server at %s shows another certificate than the one this PC was linked with. If the '
+                      'server made a new one, link again (python tools/hub.py link); if not, something else answers '
+                      'at that address' % host)
+    return s, host, port, seen
+
+
+def remote(msg, timeout=5.0, srv=None):
+    """one chat message to the linked server -> (socket, Lines) with the answer lines to come"""
+    srv = srv or SERVER
+    s, host, port, _ = tls(srv['url'], srv.get('fingerprint') or None)
+    s.settimeout(timeout)
+    body = json.dumps(dict(msg, key=srv.get('key'))).encode()
+    s.sendall(('POST /api/agent HTTP/1.0\r\nHost: %s:%d\r\nContent-Type: application/json\r\nX-Hub: 1\r\n'
+               'Content-Length: %d\r\n\r\n' % (host, port, len(body))).encode() + body)
+    f, head, t0 = Lines(s), [], time.time()
+    while True:                                                # (the answer's head, up to the empty line)
+        line = f.get()
+        if line == '' or (line is None and time.time() - t0 > timeout):
+            s.close()
+            raise OSError('no answer')
+        if line is None:
+            continue
+        if not line.strip():
+            break
+        head.append(line.strip())
+    status = int((head[0].split() + ['0', '0'])[1]) if head else 0
+    if status != 200:
+        rest = f.buf                                           # (a short answer in JSON, without a line end)
+        try:
+            while len(rest) < 65536:
+                d = s.recv(65536)
+                if not d:
+                    break
+                rest += d
+        except OSError:
+            pass
+        s.close()
+        try:
+            why = json.loads(rest.decode('utf-8', 'replace')).get('error')
+        except (ValueError, AttributeError):
+            why = None
+        raise Refused(why or ('the server answered %d: is "Other devices" its Roostry, and is the address right?' % status))
+    return s, f
+
+
+def dial(msg, timeout=3.0, start=False):
+    """send one message -> (socket, Lines): to the linked server when it is the chat's and this PC has one, else to
+    the hub on this PC"""
+    if SERVER and str(msg.get('op') or '').startswith('chat.'):
+        return remote(msg, timeout)
+    s = connect() if start else socket.create_connection(('127.0.0.1', PORT), timeout=2)
+    s.settimeout(timeout)
+    if KEY:                                                    # (whose agents this PC's are: the person's device key)
+        msg.setdefault('key', KEY)
+    s.sendall((json.dumps(msg) + '\n').encode())
+    return s, Lines(s)
+
+
 def ask(msg, timeout=3.0, start=False):
     """one request to the hub; None when it is not up"""
+    if SERVER and str(msg.get('op') or '').startswith(('orch.', 'sched.')):
+        return None                                            # (the server's own work log and schedules: not from another PC)
     try:
-        s = connect() if start else socket.create_connection(('127.0.0.1', PORT), timeout=2)
-        s.settimeout(timeout)
-        if KEY and isinstance(msg, dict):                      # (whose agents this PC's are: the person's device key)
-            msg.setdefault('key', KEY)
-        s.sendall((json.dumps(msg) + '\n').encode())
-        f, line, t0 = Lines(s), None, time.time()
+        s, f = dial(msg, max(timeout, 5.0) if SERVER else timeout, start)
+        line, t0 = None, time.time()
         while line is None and time.time() - t0 < timeout:
             line = f.get()
         s.close()
         return json.loads(line) if line else None
+    except Refused as e:
+        return {'error': str(e)}
     except (OSError, ValueError):
         return None
 
