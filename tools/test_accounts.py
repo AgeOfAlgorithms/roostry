@@ -269,6 +269,40 @@ check('a person can be invited into a room, and then sees it', b.get('invited') 
 s, b, *_ = http('/api/chat/send', {'room': sroom, 'text': 'thanks for the invitation'}, cookie=kim)
 check('... and can write there', s == 200 and b.get('ok'), (s, b))
 
+# ---- the library: each person the files attached in their rooms; the admin's PC stays the admin's
+PIC = b'\x89PNG\r\n\x1a\n' + b'\x00' * 32
+kpath = http('/api/upload?name=kims-plan.png', cookie=kim, raw=PIC)[1].get('path', '')
+spath = http('/api/upload?name=sams-secret.png', cookie=sam, raw=PIC)[1].get('path', '')
+only = http('/api/chat/new', {'name': 'sam-only', 'topic': 'kim is not here'}, cookie=sam)[1].get('id')
+doc = os.path.join(ROOT, 'hub', 'ORCHESTRATOR.md').replace(os.sep, '/')
+http('/api/chat/send', {'room': gen, 'text': 'my plan: ' + kpath}, cookie=kim)
+http('/api/chat/send', {'room': only, 'text': 'not for kim: ' + spath}, cookie=sam)
+http('/api/chat/send', {'room': gen, 'text': 'a file on my PC: ' + doc}, cookie=sam)
+s, b, *_ = http('/api/library', cookie=kim)
+got = {os.path.basename(x['path']).split('-', 1)[-1]: x for x in (b.get('posted') or [])} if s == 200 else {}   # (uploads: <time>-<name>)
+check('the library opens for a person who is not an admin: the files attached in their rooms',
+      s == 200 and 'kims-plan.png' in got and got['kims-plan.png']['by'] == 'you' and got['kims-plan.png']['room'] == 'commons', (s, str(b)[:300]))
+check('... not what was attached in a room they are not in', 'sams-secret.png' not in got, sorted(got))
+check('... nor files of the PC Roostry runs on, its skills or what its sessions read',
+      'ORCHESTRATOR.md' not in got and b.get('skills') == [] and b.get('files') == [] and b.get('admin') is False, (sorted(got), b.get('admin')))
+s, b, *_ = http('/file?path=' + urllib.parse.quote(kpath), cookie=kim)
+check('... and what it lists, they can open', s == 200 and LAST['bytes'] == PIC, s)
+s, b, *_ = http('/api/library', cookie=sam)
+got = {os.path.basename(x['path']).split('-', 1)[-1]: x for x in (b.get('posted') or [])} if s == 200 else {}   # (uploads: <time>-<name>)
+check('the admin\'s library has all of it, each file under who shared it',
+      b.get('admin') is True and got.get('kims-plan.png', {}).get('by') == 'kim' and got.get('sams-secret.png', {}).get('by') == 'you'
+      and 'ORCHESTRATOR.md' in got, (sorted(got), b.get('admin')))
+s, b, *_ = http('/api/library')
+check('nobody reads the library without signing in', s == 401, s)
+
+# ---- Overview: the people of this Roostry
+s, b, *_ = http('/api/overview', cookie=kim)
+check('the overview stays the admin\'s', s == 403, s)
+ppl = {x['name']: x for x in http('/api/overview', cookie=sam)[1].get('people', [])}
+check('the overview lists the people: who is signed in, the admin, how many agents are theirs',
+      ppl.get('sam', {}).get('admin') and ppl['sam']['signed_in'] and ppl['sam']['ago'] < 600 and ppl['sam']['agents'] >= 1
+      and ppl.get('kim', {}).get('signed_in') and not ppl['kim']['admin'] and ppl['kim']['agents'] == 1 and ppl['kim']['id'] == KIM, ppl)
+
 # ---- your own picture
 PNG = b'\x89PNG\r\n\x1a\n' + b'\x00' * 64
 s, b, *_ = http('/api/avatar?a=u:3', cookie=kim)

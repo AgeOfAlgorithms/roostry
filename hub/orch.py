@@ -671,7 +671,7 @@ class Orch:
                     'later': [self.name(a) for a in json.loads(ag or '[]')]} for ns, text, by, ts, room, ag in
                    self.db.execute('SELECT ns, text, by, ts, room, agents FROM notices ORDER BY id DESC LIMIT 20')]
         nedges = self.db.execute('SELECT COUNT(*) FROM edges').fetchone()[0]
-        return {'sessions': sessions, 'conns': conns, 'links': links, 'talks': talks,
+        return {'sessions': sessions, 'conns': conns, 'links': links, 'talks': talks, 'people': self.people(),
                 'notices': notices, 'overlaps': [{'file': o['file'], 'agents': [self.name(a) for a in o['agents']]}
                                                  for o in g['overlaps']],
                 'orchestrator': chat.handle(boss) if boss else None, 'skills': len(self.skills), 'edges': nedges,
@@ -779,10 +779,32 @@ class Orch:
         chat.ping(boss, mid, 'event')
         self.db.commit()
 
-    def library(self):
+    def people(self):
+        """who has an account here: whether they are signed in, when they were last here, how many agents are theirs
+        (nothing when there are no accounts)"""
+        acc, chat, now = getattr(self.hub, 'accounts', None), self.hub.chat, time.time()
+        if not acc or not acc.server:
+            return []
+        mine = {}
+        for a in chat.agents():
+            if a.get('owner') and a['kind'] not in ('user', 'boss'):
+                mine.setdefault(a['owner'], []).append(a)
+        out = []
+        for p in acc.people():
+            pid, last = acc.participant(p), acc.last_here(p['id'])
+            ags = mine.get(pid, [])
+            out.append({'id': pid, 'name': p['name'], 'admin': p['admin'], 'off': p['off'], 'signed_in': last is not None,
+                        'ago': None if last is None else now - last, 'agents': len(ags),
+                        'open': sum(1 for a in ags if a['open']), 'listening': sum(1 for a in ags if a['listening'])})
+        return out
+
+    def library(self, reader='user', admin=True):
         """what is shared: the skills and who used them, the files passed around in chat, and the files more than
-        one session has read or written"""
+        one session has read or written. That is the admin's view: the skills and the sessions' files are on the
+        admin's PC. Another person gets the files attached in the rooms they are in, which is what they can open."""
         chat, now, g = self.hub.chat, time.time(), self.graph()
+        rooms = None if reader == 'user' else {r for (r,) in self.db.execute('SELECT room FROM members WHERE agent=?', (reader,))}
+        up = os.path.realpath(chat.uploads) + os.sep
         used = {}                             # skill -> {session name: n}, all time
         for src, dst, n in self.db.execute("SELECT src, dst, n FROM edges WHERE rel='skill'"):
             used.setdefault(dst[6:], {})[self.name(src[8:])] = n
@@ -798,13 +820,17 @@ class Orch:
                                'users': sorted(([k, v] for k, v in u.items()), key=lambda x: -x[1]), 'uses': sum(u.values())})
         skills.sort(key=lambda s: (-s['uses'], s['name'].lower()))
         posted = {}
-        for mid, room, kind, name, text, ts in self.db.execute(
-                "SELECT m.id, r.name, m.kind, m.name, m.text, m.ts FROM messages m JOIN rooms r ON r.id=m.room "
+        for mid, rid, room, kind, author, name, text, ts in self.db.execute(
+                "SELECT m.id, m.room, r.name, m.kind, m.author, m.name, m.text, m.ts FROM messages m JOIN rooms r ON r.id=m.room "
                 "WHERE m.kind != 'system' ORDER BY m.id DESC LIMIT 3000"):
+            if rooms is not None and rid not in rooms:
+                continue
             refs = [t for t in LINK.findall(text) if not re.match(r'https?://', t, re.I)] + ABSFILE.findall(text)
             for ref in refs:
                 p = norm(ref, self.root) or ref
-                e = posted.setdefault(p.lower(), {'path': p, 'n': 0, 'by': 'you' if kind == 'user' else name,
+                if not admin and not os.path.realpath(p).startswith(up):
+                    continue
+                e = posted.setdefault(p.lower(), {'path': p, 'n': 0, 'by': 'you' if author == reader else name,
                                                   'room': room, 'ts': ts, 'exists': os.path.isfile(p)})
                 e['n'] += 1
         files = []
@@ -817,13 +843,15 @@ class Orch:
                           'readers': [[self.name(a), n] for a, n in sorted(f['r'].items(), key=lambda x: -x[1])],
                           'sessions': len(who), 'doc': path.lower().endswith(('.md', '.txt', '.log'))})
         files.sort(key=lambda x: (-x['sessions'], -sum(n for _, n in x['writers'] + x['readers'])))
-        return {'skills': skills, 'posted': sorted(posted.values(), key=lambda e: -e['ts'])[:200],
-                'files': files[:300], 'now': now}
+        return {'skills': skills if admin else [], 'posted': sorted(posted.values(), key=lambda e: -e['ts'])[:200],
+                'files': files[:300] if admin else [], 'now': now, 'admin': admin}
 
     def routes(self):
         async def overview(_):
             return web.json_response(self.overview(), headers={'Cache-Control': 'no-store'})
 
-        async def library(_):
-            return web.json_response(self.library(), headers={'Cache-Control': 'no-store'})
+        async def library(req):
+            p = req.get('person')                              # (no accounts: the one user, who sees everything)
+            return web.json_response(self.library(self.hub.chat.person(p) if p else 'user', p['admin'] if p else True),
+                                     headers={'Cache-Control': 'no-store'})
         return [web.get('/api/overview', overview), web.get('/api/library', library)]
