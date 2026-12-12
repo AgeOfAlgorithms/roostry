@@ -116,6 +116,8 @@ def me(extra):
             msg = {'agent': 'ext:' + name, 'label': name, 'handle': name, 'base': name}
     if os.environ.get('HUB_HARNESS'):                          # (the harness this agent runs in: which adapter wakes it)
         msg['harness'] = os.environ['HUB_HARNESS']
+    if turn.KEY:
+        msg['key'] = turn.KEY
     msg.update(extra)
     return msg
 

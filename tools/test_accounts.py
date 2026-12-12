@@ -161,12 +161,44 @@ check('a person makes a device key', s == 200 and str(key).startswith('rk_'), b)
 s, b, *_ = http('/api/auth/state', cookie=kim)
 check('... listed by its label, without the key', [k['label'] for k in b.get('keys', [])] == ['office desktop'] and key not in json.dumps(b), b)
 check('the key is kept only as a hash', key not in [r[0] for r in db.execute('SELECT key FROM device_keys')])
+
+
+def cli(agent, *args, key=None):
+    env = dict(BASE, CLAUDE_CODE_SESSION_ID=agent)
+    if key:
+        env['ROOSTRY_KEY'] = key
+    r = subprocess.run([PY, HUBCLI] + list(args), env=env, capture_output=True, text=True, timeout=60)
+    return r.stdout + r.stderr
+
+
+def owner_of(agent):
+    r = db.execute('SELECT owner FROM agents WHERE agent=?', (agent,)).fetchone()
+    return r and r[0]
+
+
+# ---- whose agent is it
+out = cli('bbbbbbbb-acct', 'who')
+check('an agent on the hub\'s own PC, without a key, is the first person\'s', 'you are @' in out and owner_of('bbbbbbbb-acct') == 'user', (out[:200], owner_of('bbbbbbbb-acct')))
+out = cli('kkkkkkkk-acct', 'who', key=key)
+check('an agent that comes with a person\'s device key is that person\'s', 'you are @' in out and owner_of('kkkkkkkk-acct') == 'u:2', (out[:200], owner_of('kkkkkkkk-acct')))
+s, b, *_ = http('/api/chat', cookie=sam)
+ag = {a['id']: a for a in b.get('agents', [])}
+check('... and the window names the owner', ag.get('kkkkkkkk-acct', {}).get('owner_name') == 'kim' and ag.get('bbbbbbbb-acct', {}).get('owner_name') == 'sam', {k: v.get('owner_name') for k, v in ag.items()})
+out = cli('bbbbbbbb-acct', 'who', key=key)
+check('a key cannot take over another person\'s agent', 'another person' in out and owner_of('bbbbbbbb-acct') == 'user', out[:300])
+out = cli('kkkkkkkk-acct', 'who')
+check('... nor can a call without the key speak as an agent that has one', 'another person' in out, out[:300])
+out = cli('cccccccc-acct', 'who', key='rk_made-up-key')
+check('a made-up key is refused, and registers nothing', 'not valid' in out and owner_of('cccccccc-acct') is None, out[:300])
+check('the key is not in the log', key not in open(os.path.join(TMP, 'hub.log'), encoding='utf-8', errors='replace').read())
 s, b, *_ = http('/api/auth/key/revoke', {'id': kid}, cookie=sam)
 s2, b2, *_ = http('/api/auth/state', cookie=kim)
 check('another person cannot revoke it', len(b2.get('keys', [])) == 1, b2)
 s, b, *_ = http('/api/auth/key/revoke', {'id': kid}, cookie=kim)
 s2, b2, *_ = http('/api/auth/state', cookie=kim)
 check('its owner can', b2.get('keys') == [], b2)
+out = cli('kkkkkkkk-acct', 'who', key=key)
+check('a revoked key is refused', 'not valid' in out, out[:300])
 
 # ---- closing an account, changing a password
 kid_kim = [p['id'] for p in http('/api/auth/state', cookie=sam)[1]['people'] if p['name'] == 'kim'][0]

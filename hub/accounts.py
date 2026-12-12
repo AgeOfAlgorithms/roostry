@@ -64,6 +64,7 @@ class Accounts:
     def __init__(self, db, server=True, cost=N):
         self.db, self.server, self.cost = db, server, cost
         self.fails = {}                       # name or address -> (failures in a row, no more tries until)
+        self.key_seen = {}                    # device key id -> when its use was last written down
         self.dummy = hash_password(secrets.token_hex(8), n=cost)   # (checked when the name is unknown: same time taken)
         db.executescript('''
             CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE COLLATE NOCASE,
@@ -80,6 +81,21 @@ class Accounts:
     def person(self, pid):
         r = self.db.execute('SELECT id, name, admin, created, off FROM people WHERE id=?', (pid,)).fetchone()
         return r and {'id': r[0], 'name': r[1], 'admin': bool(r[2]), 'created': r[3], 'off': bool(r[4])}
+
+    def participant(self, person):
+        """the id a person has in rooms: 'user' for the first account (whose hub and data this was before there
+        were accounts), 'u:<n>' for everyone else"""
+        first = self.db.execute('SELECT MIN(id) FROM people').fetchone()[0]
+        return 'user' if person['id'] == first else 'u:%d' % person['id']
+
+    def name_of(self, participant):
+        """the account name behind a participant id (None when there is none)"""
+        if participant == 'user':
+            r = self.db.execute('SELECT name FROM people ORDER BY id LIMIT 1').fetchone()
+        else:
+            r = self.db.execute('SELECT name FROM people WHERE id=?', (str(participant)[2:],)).fetchone() \
+                if str(participant).startswith('u:') and str(participant)[2:].isdigit() else None
+        return r[0] if r else None
 
     def people(self):
         return [self.person(r[0]) for r in self.db.execute('SELECT id FROM people ORDER BY id')]
@@ -237,8 +253,11 @@ class Accounts:
                             'WHERE k.key=? AND k.revoked IS NULL AND p.off IS NULL', (digest(key),)).fetchone()
         if not r:
             return None
-        self.db.execute('UPDATE device_keys SET last=? WHERE id=?', (time.time(), r[0]))
-        self.db.commit()
+        now = time.time()
+        if now - self.key_seen.get(r[0], 0) > 300:                  # (when it was last used: one write in five minutes)
+            self.key_seen[r[0]] = now
+            self.db.execute('UPDATE device_keys SET last=? WHERE id=?', (now, r[0]))
+            self.db.commit()
         return self.person(r[1])
 
     # ---------------------------------------------------------------------------------------------------- http

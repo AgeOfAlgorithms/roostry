@@ -83,7 +83,7 @@ class Chat:
             self.db.execute('ALTER TABLE members ADD COLUMN fav INT DEFAULT 0')
         except Exception:
             pass
-        for col in ('avatar TEXT', 'avatar_asked REAL', 'model TEXT', 'cwd TEXT', 'harness TEXT'):      # (its own drawing; when the hooks asked for one)
+        for col in ('avatar TEXT', 'avatar_asked REAL', 'model TEXT', 'cwd TEXT', 'harness TEXT', 'owner TEXT'):      # (its own drawing; when the hooks asked for one)
             try:
                 self.db.execute('ALTER TABLE agents ADD COLUMN ' + col)
             except Exception:
@@ -95,6 +95,8 @@ class Chat:
             self.past_from_history()
         self.db.execute("INSERT OR IGNORE INTO agents (agent, handle, kind, last) VALUES ('user', 'user', 'user', ?)",
                         (time.time(),))
+        self.db.execute("UPDATE agents SET owner='user' WHERE owner IS NULL AND kind!='user'")   # (from before accounts:
+        #  everything here was the one user's, who is the first account)
         if not self.db.execute("SELECT 1 FROM rooms WHERE name='general'").fetchone():
             self.new_room('user', 'general', 'Everything that concerns every session.', [])
         self.outside = []                     # (the last post's mentions of agents not in that room: not pinged)
@@ -148,6 +150,11 @@ class Chat:
         if new and getattr(self.hub, 'orch', None):
             self.hub.orch.new_agent(agent)
         return agent
+
+    def owner(self, agent):
+        """the person an agent belongs to (a participant id), or None for one not seen yet"""
+        r = self.db.execute('SELECT owner FROM agents WHERE agent=?', (agent,)).fetchone()
+        return r[0] if r else None
 
     def handle(self, agent):
         if agent == BOSS:
@@ -434,8 +441,8 @@ class Chat:
         failed = {ag: (err, done) for ag, (ok, err, done) in latest.items()   # (the latest wake failed for another
                   if not ok and done and err and not str(err).startswith(('gone:', 'no adapter', 'no connected adapter'))}
         #  reason, and the agent has not spoken since: its profile says so)
-        for agent, own, alias, kind, last, about, model, cwd, harness in self.db.execute(
-                'SELECT agent, handle, alias, kind, last, about, model, cwd, harness FROM agents WHERE last > ? '
+        for agent, own, alias, kind, last, about, model, cwd, harness, owner in self.db.execute(
+                'SELECT agent, handle, alias, kind, last, about, model, cwd, harness, owner FROM agents WHERE last > ? '
                 'ORDER BY last DESC', (now - 14 * 86400,)):
             svg, drawn = self.picture(agent)
             folder = folders.folder_of(cwd) if folders and cwd else None
@@ -447,6 +454,7 @@ class Chat:
                  'listening': bool(self.listeners.get(agent)), 'model': model or '', 'working': self.working(agent),
                  'harness': harness or ('claude-code' if kind == 'claude' else ''), 'folder': folder,
                  'wake': waker.can(harness or ('claude-code' if kind == 'claude' else ''))[0] if waker else [], 'folder_model': folders.model_of(folder) if folder else None,
+                 'owner': owner, 'owner_name': self.hub.accounts.name_of(owner) if owner else None,
                  'gone': bool(agent in gone and last < (gone[agent] or 0)),
                  'wake_failed': failed[agent][0][:200] if agent in failed and last < failed[agent][1] else ''}
             if agent == holder:
@@ -1015,8 +1023,25 @@ class Chat:
             writer.write((json.dumps(obj) + '\n').encode())
             await writer.drain()
         op = msg.get('op')
+        key, owner = msg.pop('key', None), 'user'              # (no key: an agent on the hub's own PC, its owner's)
+        if key is not None:                                    # (a person's device key: the agent is that person's)
+            person = self.hub.accounts.owner_of_key(key)
+            if not person:
+                return await reply({'error': "this PC's device key is not valid (revoked, or its account is closed): "
+                                             "make a new one on Roostry's account page"})
+            owner = self.hub.accounts.participant(person)
+        NOT_OWNER = {'error': 'that agent is registered as another person\'s: an agent belongs to the person whose '
+                              'device key it first came with'}
+        if op not in ('chat.wake_listen', 'chat.wake_ack') and (self.owner(str(msg.get('agent') or '?')[:80]) or owner) != owner:
+            return await reply(NOT_OWNER)
         me = None if op in ('chat.wake_listen', 'chat.wake_ack') else self.identify(msg)   # (an adapter's bridge is
                                                                                            #  no agent: not listed)
+        if me and me != BOSS:
+            if (self.owner(me) or owner) != owner:
+                return await reply(NOT_OWNER)
+            if not self.owner(me):
+                self.db.execute('UPDATE agents SET owner=? WHERE agent=?', (owner, me))
+                self.db.commit()
         if msg.get('handle'):                                  # (an outside agent's text: undo UTF-8 read as cp1252)
             for k in ('text', 'question', 'details', 'note'):
                 if isinstance(msg.get(k), str):

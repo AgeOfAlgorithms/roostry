@@ -36,6 +36,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = int(os.environ.get('TURN_PORT', '47811'))
+KEY = os.environ.get('ROOSTRY_KEY') or None     # (a person's device key, from Roostry's account page; none on the hub's own PC)
 HUB = os.path.join(ROOT, 'hub', 'hub.py')
 CAP_DEFAULT, CAP_MAX = 10 * 60, 20 * 60
 
@@ -109,6 +110,8 @@ def ask(msg, timeout=3.0, start=False):
     try:
         s = connect() if start else socket.create_connection(('127.0.0.1', PORT), timeout=2)
         s.settimeout(timeout)
+        if KEY and isinstance(msg, dict):                      # (whose agents this PC's are: the person's device key)
+            msg.setdefault('key', KEY)
         s.sendall((json.dumps(msg) + '\n').encode())
         f, line, t0 = Lines(s), None, time.time()
         while line is None and time.time() - t0 < timeout:

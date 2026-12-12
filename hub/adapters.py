@@ -88,7 +88,7 @@ def answers(spec, harness):
 # who an agent is, as its own commands read it from the environment (tools/hub.py, the hooks, the MCP server). The
 # hub may have been started by an agent (a connector starts it when it is not running) and then carries that agent's
 # values; whatever the hub starts must not inherit them, or a session an adapter resumes calls the hub as that agent
-IDENTITY = ('HUB_AGENT', 'HUB_SESSION', 'HUB_HARNESS', 'ROOSTRY_SESSION', 'CLAUDE_CODE_SESSION_ID')
+IDENTITY = ('HUB_AGENT', 'HUB_SESSION', 'HUB_HARNESS', 'ROOSTRY_SESSION', 'CLAUDE_CODE_SESSION_ID', 'ROOSTRY_KEY')
 
 
 def clean_env(**extra):
