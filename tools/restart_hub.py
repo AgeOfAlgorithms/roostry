@@ -43,8 +43,17 @@ def main():
     port = int(os.environ.get('TURN_PORT', 47811))       # (only the hub that owns these ports: never a test hub on others)
     ps = ("Get-NetTCPConnection -LocalPort %d,%d -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty "
           "OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force }" % (port, port + 1))
-    subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True)
-    time.sleep(1.5)
+    held = ("(Get-NetTCPConnection -LocalPort %d,%d -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty "
+            "OwningProcess -Unique) -join ' '" % (port, port + 1))
+    for _ in range(5):                                    # (until nothing holds the ports: a hub that survived would answer
+        subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True)    # for the new one, with the old code)
+        time.sleep(1.5)
+        left = subprocess.run(['powershell', '-NoProfile', '-Command', held], capture_output=True, text=True).stdout.strip()
+        if not left:
+            break
+    else:
+        print('restart_hub: could not stop the running hub (process %s still holds its ports). Nothing was started.' % left)
+        return 1
     lnk = os.path.join(os.environ.get('APPDATA', ''), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Roostry.lnk')
     if os.path.exists(lnk):
         subprocess.Popen(['explorer.exe', lnk])
