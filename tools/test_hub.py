@@ -801,6 +801,13 @@ check('a folder path is known as a folder', json.loads(body).get('dir') is True,
 st, body = http('/api/chat')
 rid = next(r['id'] for r in json.loads(body)['rooms'] if r['name'] == 'door-api')
 http('/api/chat/fav', {'room': rid, 'fav': True}, {'X-Hub': '1'})
+ids0 = [x['id'] for x in json.loads(http('/api/chat')[1])['rooms']]
+http('/api/chat/order', {'rooms': ids0[::-1]}, {'X-Hub': '1'})
+ids1 = [x['id'] for x in json.loads(http('/api/chat')[1])['rooms']]
+check('the user can put the rooms in another order, and the hub keeps it', len(ids0) > 2 and ids1 == ids0[::-1], (ids0, ids1))
+check('... but not a page without the window\'s header', http('/api/chat/order', {'rooms': ids0})[0] == 403
+      and [x['id'] for x in json.loads(http('/api/chat')[1])['rooms']] == ids1)
+http('/api/chat/order', {'rooms': []}, {'X-Hub': '1'})                # (back to the hub's own order for the checks below)
 check('the user stars a room', next(r for r in json.loads(http('/api/chat')[1])['rooms'] if r['id'] == rid)['fav'])
 st, body = http('/api/chat/delete', {'room': rid})
 check('deleting a room without the window\'s header is refused', st == 403, st)

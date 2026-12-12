@@ -291,6 +291,7 @@
   .roomrow .st.on { background: var(--ok); } .roomrow .st.open { background: var(--warn); }
   .roomrow .pen { opacity: 0; color: var(--dim); } .roomrow.agent:hover .pen, .roomrow.agent:focus-visible .pen { opacity: 1; }
   .roomrow:hover { background: var(--panel2); }
+  .roomrow.dragging { opacity: .45; } .roomrow.dropup { box-shadow: inset 0 2px 0 var(--acc); } .roomrow.dropdown { box-shadow: inset 0 -2px 0 var(--acc); }
   .side .wide { width: calc(100% - 16px); margin: 12px 8px 4px; }
   .main { background: var(--panel); border-radius: 10px; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
   .roomhead { padding: 12px 16px; border-bottom: 1px solid var(--line); position: relative; }
@@ -1572,13 +1573,33 @@ function renderMsg(m, roomName) {
   return el;
 }
 
+// rooms are dragged into another order within their own section (Favourites, Rooms, Direct messages); the hub keeps it
+let dragRoom = null;
+function dragRooms(side) {
+  const rowOf = e => e.target.closest && e.target.closest('.roomrow[data-room]');
+  const clear = () => side.querySelectorAll('.dropup, .dropdown').forEach(x => x.classList.remove('dropup', 'dropdown'));
+  side.ondragstart = e => { const r = rowOf(e); if (!r) return; dragRoom = r; e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', r.dataset.room); r.classList.add('dragging'); };
+  side.ondragend = () => { if (dragRoom) dragRoom.classList.remove('dragging'); dragRoom = null; clear(); };
+  side.ondragover = e => { const r = rowOf(e); if (!dragRoom || !r || r === dragRoom || r.dataset.sec !== dragRoom.dataset.sec) return;
+    e.preventDefault(); clear(); const b = r.getBoundingClientRect();
+    r.classList.add(e.clientY < b.top + b.height / 2 ? 'dropup' : 'dropdown'); };
+  side.ondrop = async e => { const r = rowOf(e); if (!dragRoom || !r || r === dragRoom || r.dataset.sec !== dragRoom.dataset.sec) return;
+    e.preventDefault(); const b = r.getBoundingClientRect(), after = e.clientY >= b.top + b.height / 2;
+    const from = +dragRoom.dataset.room, to = +r.dataset.room, list = chat.rooms.slice(), m = list.splice(list.findIndex(x => x.id === from), 1)[0];
+    list.splice(list.findIndex(x => x.id === to) + (after ? 1 : 0), 0, m);
+    chat.rooms = list; last.side = null; sidebar();                 // (at once; the hub keeps it for next time)
+    await post('/api/chat/order', {rooms: list.map(x => x.id)}).catch(() => {}); };
+}
+dragRooms($('side'));
 function sidebar() {
   const rooms = chat.rooms, agents = chat.agents.filter(a => a.kind !== 'user');
   const fold = JSON.parse(localStorage.getItem('fold') || '{}');        // (sections the user folded away)
   const key = [chat.room, fold, rooms.map(r => [r.id, r.unread, r.name, r.fav, r.working]), agents.map(a => [a.handle, a.listening, a.open, a.note, a.works, a.pic, a.own, a.model, a.held, a.working])];
   put('side', key, () => {
-    const row = r => h('button', {class: 'roomrow' + (r.id === chat.room ? ' on' : '') + (r.unread ? ' unread' : ''),
-        title: r.topic || r.members.join(', '), onclick: () => openRoom(r.id)},
+    const row = r => h('button', {class: 'roomrow' + (r.id === chat.room ? ' on' : '') + (r.unread ? ' unread' : ''), draggable: 'true',
+        'data-room': r.id, 'data-sec': r.fav ? 'favs' : r.kind === 'dm' ? 'dms' : 'rooms',
+        title: (r.topic || r.members.join(', ')) + '\nDrag to change the order', onclick: () => openRoom(r.id)},
       h('span', {class: 'nm'}, r.kind === 'dm' ? r.name.slice(3).replace('+', ' ↔ ') : '# ' + r.name),
       r.working ? h('span', {class: 'tdots', title: 'An agent is at work, and the last thing it was asked is in this room'}, h('i'), h('i'), h('i')) : null,
       r.fav ? h('span', {class: 'star', title: 'Favourite'}, '★') : null,

@@ -58,6 +58,7 @@ class Chat:
             CREATE TABLE IF NOT EXISTS members (room INT, agent TEXT, joined REAL, last_read INT DEFAULT 0,
                 PRIMARY KEY (room, agent));
             CREATE TABLE IF NOT EXISTS kicked (room INT, agent TEXT, ts REAL, PRIMARY KEY (room, agent));
+            CREATE TABLE IF NOT EXISTS room_order (agent TEXT, room INT, pos INT, PRIMARY KEY (agent, room));
             CREATE TABLE IF NOT EXISTS asks (id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT, room INT, msg INT,
                 question TEXT, options TEXT, multi INT DEFAULT 0, created REAL, answered REAL, answer TEXT);
             CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, room INT, author TEXT,
@@ -798,6 +799,9 @@ class Chat:
             out.append({'id': rid, 'name': name, 'topic': topic, 'kind': kind, 'unread': unread, 'member': bool(mem),
                         'fav': bool(mem and mem[1]),
                         'members': members, 'last': last})
+        pos = dict(self.db.execute('SELECT room, pos FROM room_order WHERE agent=?', (agent,)).fetchall())
+        if pos:                                    # (the order its reader gave them by dragging; new rooms come last)
+            out.sort(key=lambda r: (pos.get(r['id'], 1 << 30), r['id']))
         return out
 
     # -- messages ----------------------------------------------------------------------------------------------
@@ -1269,6 +1273,20 @@ class Chat:
             self.db.commit()
             return web.json_response({'ok': True})
 
+        async def order(req):                                   # (the user dragged rooms into another order)
+            if not guard(req):
+                return web.json_response({'ok': False}, status=403)
+            b = await req.json()
+            try:
+                ids = [int(x) for x in (b.get('rooms') or [])][:2000]
+            except (TypeError, ValueError):
+                return web.json_response({'ok': False, 'error': 'rooms: a list of room ids'})
+            self.db.execute("DELETE FROM room_order WHERE agent='user'")
+            self.db.executemany("INSERT OR REPLACE INTO room_order (agent, room, pos) VALUES ('user',?,?)",
+                                [(rid, i) for i, rid in enumerate(ids)])
+            self.db.commit()
+            return web.json_response({'ok': True})
+
         async def delete(req):
             if not guard(req):
                 return web.json_response({'ok': False}, status=403)
@@ -1337,7 +1355,7 @@ class Chat:
                                                 for r in rows]})
 
         return [web.get('/api/usage', usage), web.get('/api/wakes', wakes), web.get('/api/chat', poll), web.post('/api/chat/send', send), web.post('/api/chat/new', new), web.post('/api/chat/rename', rename), web.post('/api/chat/invite', invite), web.get('/api/avatar', picture), web.post('/api/avatar/ask', picture_ask),
-                web.post('/api/avatar/reset', picture_reset), web.post('/api/chat/fav', fav),
+                web.post('/api/avatar/reset', picture_reset), web.post('/api/chat/fav', fav), web.post('/api/chat/order', order),
                 web.post('/api/chat/delete', delete), web.post('/api/chat/kick', kick),
                 web.post('/api/chat/agent/delete', agent_delete), web.post('/api/chat/quick', quick),
                 web.post('/api/chat/answer', answer), web.post('/api/chat/room', room_edit),
