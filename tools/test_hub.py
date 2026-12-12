@@ -270,6 +270,11 @@ bgout = subprocess.run([PY, HOOK, 'stop'], env=dict(BASE, HUB_HOOK_TEST='1', ROO
 check('... but not in a turn Roostry resumed in the background (it ends with the turn)', 'listen' not in bgout, bgout)
 code, out = hook(B, 'stop', {'stop_hook_active': True})
 check('... but never twice in a row', out == '', out)
+hub(A, 'say', 'general', '@bbbbbbbb at the very end of a turn')
+code, out = hook(B, 'stop', {'stop_hook_active': True})
+code2, out2 = hook(B, 'prompt')
+check('a ping that arrives while the Stop hook stays silent is not marked read: the next turn gets it',
+      out == '' and 'at the very end of a turn' in out2, out + out2)
 code, out = hook(B, 'stop')
 check('Stop also asks an unnamed session for its official name and a description', 'official name' in out
       and 'short description' in out, out)
