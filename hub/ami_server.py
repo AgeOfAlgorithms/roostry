@@ -84,7 +84,10 @@ class ServerAmi:
         self.chat, self.log = chat, log
         self.key_path, self.cfg_path = os.path.join(data, 'ami.key'), os.path.join(data, 'ami.json')
         self.error, self.busy, self.timer, self.turns = '', False, None, []
+        self.rooms, self.spent = set(), [0, 0, 0]          # (the rooms of the turn at work; its calls, tokens in, tokens out)
         self.client_for = None                # (tests: a function key -> a stand-in client)
+        chat.db.execute('CREATE TABLE IF NOT EXISTS api_usage (ts REAL, person TEXT, model TEXT, calls INTEGER, '
+                        'tin INTEGER, tout INTEGER)')          # (one row a turn: who it was for, what the API counted)
 
     # ---------------------------------------------------------------------------------------------- settings
     def cfg(self):
@@ -163,6 +166,26 @@ class ServerAmi:
     def waiting(self):
         return [m for m in self.chat.inbox(BOSS) if m.get('room') not in ('asks',)]
 
+    def at_work(self, room):
+        """is a turn running, or about to start, over messages of this room (by name): the page's 'is thinking' line"""
+        if self.busy:
+            return room in self.rooms
+        return bool(self.timer) and any(m.get('room') == room for m in self.waiting())
+
+    def count(self, tin, tout):
+        self.spent = [self.spent[0] + 1, self.spent[1] + int(tin or 0), self.spent[2] + int(tout or 0)]
+
+    def usage(self, name_of):
+        """for the admin's Usage tab: per person and model, the last 24 hours and the last 30 days"""
+        now, out = time.time(), {}
+        for ts, person, model, calls, tin, tout in self.chat.db.execute(
+                'SELECT ts, person, model, calls, tin, tout FROM api_usage WHERE ts>?', (now - 30 * 86400,)):
+            row = out.setdefault((person, model), {'person': name_of(person), 'model': model, 'day': [0, 0, 0, 0], 'month': [0, 0, 0, 0]})
+            for k in ('month',) + (('day',) if ts > now - 86400 else ()):
+                row[k] = [row[k][0] + 1, row[k][1] + calls, row[k][2] + tin, row[k][3] + tout]
+        return {'on': bool(self.cfg().get('on')), 'kind': self.kind(), 'model': self.model(),
+                'rows': sorted(out.values(), key=lambda r: -r['month'][2] - r['month'][3])}
+
     async def turn(self):
         self.timer = None
         if self.busy or not self.on() or self.chat.boss() != BOSS:
@@ -176,13 +199,14 @@ class ServerAmi:
             self.error = 'paused: %d turns in the last hour (the limit). It goes on by itself.' % PER_HOUR
             return
         self.turns.append(now)
-        self.busy = True
+        self.busy, self.spent, person = True, [0, 0, 0], 'user'
         try:
             # (one person's messages a turn: it acts for that person and nobody else)
             sides = [self.chat.side((self.chat.db.execute('SELECT author FROM messages WHERE id=?', (m['id'],)).fetchone()
                                      or ('system',))[0]) for m in items]
             person = next((x for x in sides if x), 'user')        # (the hub's own notices go along with any turn)
             mine = [m for m, x in zip(items, sides) if x in (person, None)]
+            self.rooms = {m['room'] for m in mine}
             self.chat.mark_inbox(mine)      # (taken: a failure does not run them again and again)
             self.chat.db.commit()
             await self.run(mine, person)
@@ -191,7 +215,10 @@ class ServerAmi:
             self.error = self.explain(e)
             self.log('server Ami: ' + self.error)
         finally:
-            self.busy = False
+            self.busy, self.rooms = False, set()
+            if self.spent[0]:                                     # (a failed turn that reached the API counts too)
+                self.chat.db.execute('INSERT INTO api_usage VALUES (?,?,?,?,?,?)', (now, person, self.model(), *self.spent))
+                self.chat.db.commit()
         if self.waiting():
             self.on_ping()
 
@@ -242,6 +269,9 @@ class ServerAmi:
                 model=self.model(), max_tokens=16000,
                 system=[{'type': 'text', 'text': SYSTEM, 'cache_control': {'type': 'ephemeral'}}],
                 tools=TOOLS, messages=messages, **extra)
+            u = getattr(r, 'usage', None)                         # (what was read from the cache is input all the same)
+            self.count(sum(getattr(u, k, 0) or 0 for k in ('input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens')),
+                       getattr(u, 'output_tokens', 0))
             if r.stop_reason == 'pause_turn':
                 messages.append({'role': 'assistant', 'content': r.content})
                 continue
@@ -285,8 +315,11 @@ class ServerAmi:
                     if resp.status >= 400:
                         raise ApiError('the API answered %d' % resp.status)
                     try:
-                        msg = (await resp.json(content_type=None))['choices'][0]['message']
-                    except (ValueError, KeyError, IndexError, TypeError):
+                        body = await resp.json(content_type=None)
+                        msg = body['choices'][0]['message']
+                        u = body.get('usage') if isinstance(body.get('usage'), dict) else {}
+                        self.count(u.get('prompt_tokens'), u.get('completion_tokens'))     # (a server that counts nothing: 0)
+                    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
                         raise ApiError('the answer is not in the chat-completions form: is the address right?')
                 calls = msg.get('tool_calls') or []
                 if not calls:

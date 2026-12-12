@@ -1290,6 +1290,10 @@ class Chat:
             if q.get('room') and self.is_in(me, int(q['room'])):
                 rid = int(q['room'])
                 out['status'] = self.message_status(rid, me)
+                ami = getattr(self, 'server_ami', None)        # (Ami played by the hub: at work on this room, or stopped)
+                if ami and ami.cfg().get('on'):
+                    name = (self.db.execute('SELECT name FROM rooms WHERE id=?', (rid,)).fetchone() or ('',))[0]
+                    out['ami'] = {'busy': ami.at_work(name), 'error': (ami.error or ami.ready()) if out['me']['admin'] else ''}
                 after = int(q.get('after') or 0)
                 out['messages'] = self.read(me, rid, 200, after if after else None, mark=q.get('seen') == '1')
             return web.json_response(out, headers={'Cache-Control': 'no-store'})
@@ -1504,8 +1508,12 @@ class Chat:
                                                 'X-Content-Type-Options': 'nosniff'})
 
         async def usage(req):                                   # (each harness: how much of its plan's limits is used)
+            ami = getattr(self, 'server_ami', None)             # (and what Ami on the server spent at its API, per person)
+            if req.query.get('api'):                            # (that part alone: it does not wait for the harnesses)
+                return web.json_response({'api': ami.usage(self.pname) if ami else None})
             return web.json_response({'usage': await self.waker.usage(0 if req.query.get('fresh') else 300,
-                                                                       req.query.get('harness') or None)})
+                                                                       req.query.get('harness') or None),
+                                      'api': ami.usage(self.pname) if ami else None})
 
         async def wakes(req):                                   # (the last wake requests and what came of them)
             rows = self.db.execute('SELECT id, agent, harness, reason, created, done, ok, mode, error, via FROM wakes '

@@ -324,6 +324,10 @@
                       background: var(--pip); opacity: .55; }
   .tag.pip, .chip.pip { background: var(--pip); color: var(--on-pip, #fff); border-color: transparent; }
   dialog button.del:hover { color: var(--bad); border-color: var(--bad); }
+  .fddlist { max-height: 50vh; overflow: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; }
+  .fddlist div { padding: 6px 10px; cursor: pointer; overflow-wrap: anywhere; }
+  .fddlist div:hover { background: var(--line); }
+  .fddlist .hint { cursor: default; }
   dialog .quick { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
   dialog .quick label { margin-top: 0; }
   dialog .qrow { display: flex; gap: 8px; align-items: stretch; }
@@ -561,6 +565,8 @@
     Asked again every few minutes while this tab is open; the button on a card asks that program now.</div>
   <h2>Plan limits</h2>
   <div class="limits" id="limits"><div class="hint">Asking the harnesses…</div></div>
+  <h2>Ami on the server: API use</h2>
+  <div class="tablewrap" id="api-usage"></div>
 </div>
 <div id="view-library" hidden>
   <div class="addrow" style="align-items:center"><input type="text" id="lib-q" placeholder="Filter by name, session, room or path…" aria-label="Filter the library">
@@ -593,7 +599,7 @@
   <div class="empty" style="margin-bottom:10px">Sessions opened in these folders join by themselves: they register, are handed their pings and keep a listener running, so a ping wakes them.
     Adding a folder writes three hooks into its <code>.claude/settings.local.json</code> (a personal file, kept out of git). Sessions pick them up when they start.</div>
   <div class="addrow"><input type="text" id="fd-path" placeholder="C:\Users\...\Projects\my-project" aria-label="Folder path">
-    <button id="fd-browse" hidden>Browse…</button><button class="go" id="fd-add">Add folder</button></div>
+    <button id="fd-browse">Browse…</button><button class="go" id="fd-add">Add folder</button></div>
   <div class="hint" id="fd-msg" style="padding:6px 2px 10px"></div>
   <div class="tablewrap" id="fd-list"></div>
 
@@ -635,6 +641,12 @@
   <div style="display:flex;gap:12px;align-items:flex-start"><div style="flex:1;min-width:0"><div style="font-weight:650;font-size:calc(16px * var(--fs, 1))" id="su-title"></div>
     <div class="dim" style="margin-top:4px" id="su-wake"></div></div><button id="su-close">Close</button></div>
   <div class="su-body"><ol class="steps" id="su-steps"></ol><div class="stepcheck" id="su-check"></div></div>
+</dialog>
+<dialog id="fddlg" style="width:min(560px,94vw)">
+  <div style="font-weight:650;font-size:calc(15px * var(--fs, 1))">Choose a folder on the hub's PC</div>
+  <div class="job path" id="fdd-path" style="margin-top:8px;overflow-wrap:anywhere"></div>
+  <div id="fdd-list" class="fddlist"></div>
+  <div class="row"><button id="fdd-no">Cancel</button><button class="go" id="fdd-ok">Add this folder</button></div>
 </dialog>
 <dialog id="askdlg" style="width:min(420px,92vw)">
   <div style="font-weight:650;font-size:calc(15px * var(--fs, 1))" id="ask-title"></div>
@@ -768,6 +780,7 @@ function agoAt(ts) { const m = Math.round((Date.now() - ts * 1000) / 60000);   /
 let usageData = null, usageBusy = {};
 async function loadUsage() {
   if (view !== 'usage' || document.hidden) return;
+  fetch('/api/usage?api=1', {cache: 'no-store'}).then(r => r.json()).then(r => drawApi(r.api)).catch(() => {});   // (at once: the harnesses take a while)
   try { usageData = (await (await fetch('/api/usage', {cache: 'no-store'})).json()).usage; } catch (e) { return; }
   drawUsage();
 }
@@ -778,6 +791,14 @@ async function runUsage(harness) {                       // (the button: that ha
     usageData = (usageData || []).filter(u => u.harness !== harness).concat(fresh);
   } catch (e) {}
   delete usageBusy[harness]; drawUsage();
+}
+function drawApi(a) {                                    // (what Ami on the server spent at its API, per person it worked for)
+  const n = x => Number(x).toLocaleString(), cells = d => [h('td', {class: 'num'}, n(d[0])), h('td', {class: 'num'}, n(d[2])), h('td', {class: 'num'}, n(d[3]))];
+  put('api-usage', a, () => !a ? [] : !a.rows.length ? [h('div', {class: 'hint', style: 'padding:10px 12px'},
+      a.on ? 'Nothing used in the last 30 days.' : 'Ami on the server is switched off (it is set up on the account page). Nothing used in the last 30 days.')] :
+    [h('table', {}, h('thead', {}, h('tr', {}, ['For', 'Model', 'Turns, 24 h', 'Tokens in', 'Tokens out', 'Turns, 30 days', 'Tokens in', 'Tokens out'].map(x => h('th', {}, x)))),
+      h('tbody', {}, a.rows.map(r => h('tr', {}, h('td', {}, r.person), h('td', {class: 'job'}, r.model), ...cells(r.day), ...cells(r.month))))),
+     h('div', {class: 'hint', style: 'padding:8px 12px'}, 'Counted by the API itself, per turn, under the person whose message started it. A server that reports no counts shows 0 tokens.')]);
 }
 function drawUsage() {
   const all = usageData || [], ok = all.filter(u => u.ok), na = all.filter(u => !u.ok);
@@ -1301,12 +1322,23 @@ async function loadFolders() {
         h('button', {class: 'x', onclick: async () => {
           if (!await ask('Remove the hooks from this folder?', f.path, 'Remove')) return;
           await post('/api/folders/remove', {path: f.path}); loadFolders(); }}, 'Remove')))))));
-  if (window.pywebview) $('fd-browse').hidden = false;
   loadConnect();
 }
+let fddPath = '';                                        // (the folder chooser: a browser has none that gives a path)
+async function browseTo(path) {
+  let r;
+  try { r = await (await fetch('/api/folders/browse?path=' + encodeURIComponent(path || ''), {cache: 'no-store'})).json(); } catch (e) { return; }
+  fddPath = r.path; $('fdd-path').textContent = r.path || 'Drives'; $('fdd-ok').disabled = !r.path;
+  const row = (name, p) => h('div', {onclick: () => browseTo(p)}, name);
+  $('fdd-list').replaceChildren(...[r.parent != null ? row('↑ up', r.parent) : null, ...r.dirs.map(d => row(d.name, d.path)),
+    r.error ? h('div', {class: 'hint'}, r.error) : !r.dirs.length ? h('div', {class: 'hint'}, 'No folders inside.') : null].filter(Boolean));
+  $('fdd-list').scrollTop = 0;
+}
+$('fdd-no').onclick = () => $('fddlg').close();
+$('fdd-ok').onclick = () => { $('fddlg').close(); if (fddPath) { $('fd-path').value = fddPath; addFolder(); } };
 async function addFolder() {
   const path = $('fd-path').value.trim();
-  if (!path) { $('fd-path').focus(); return; }
+  if (!path) { $('fd-msg').textContent = 'Type or paste the folder\'s full path first, or choose it with Browse…'; $('fd-path').focus(); return; }
   const r = await post('/api/folders/add', {path});
   $('fd-msg').textContent = r.ok ? 'Added. Sessions opened there from now on join the hub (running ones: restart them, or open /hooks once).' : r.error;
   if (r.ok) $('fd-path').value = '';
@@ -1386,7 +1418,9 @@ document.querySelectorAll('[data-copy]').forEach(b => { b.onclick = async () => 
   b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); }; });
 $('fd-add').onclick = addFolder;
 $('fd-path').onkeydown = e => { if (e.key === 'Enter') addFolder(); };
-$('fd-browse').onclick = async () => { const p = await window.pywebview.api.pick_folder(); if (p) { $('fd-path').value = p; addFolder(); } };
+$('fd-browse').onclick = async () => {
+  if (!window.pywebview) { $('fddlg').showModal(); return browseTo($('fd-path').value.trim()); }
+  const p = await window.pywebview.api.pick_folder(); if (p) { $('fd-path').value = p; addFolder(); } };
 
 const fileURL = p => '/file?path=' + encodeURIComponent(p);
 const IMG = /\.(png|jpe?g|gif|webp)$/i, DOC = /\.(md|txt|log)$/i;
@@ -1733,10 +1767,15 @@ async function pollChat() {
     if (renamed && chat.loaded && !chat.searching) { chat.last = 0; chat.prev = null; chat.redraw = true; polling = false; return pollChat(); }
     const stDis = JSON.parse(localStorage.getItem('stdis') || '[]');               // (lines the user closed with ×)
     const st = (r.status || []).filter(x => x.state !== 'replied' && !stDis.includes(x.name + ':' + x.msg)), ty = $('typing');   // (what became of your requests here)
+    const ami = r.ami || {};                                                       // (Ami played by the hub: at work here, or stopped)
+    if (ami.busy) st.unshift({ami: 'busy', name: (r.boss || {}).name || 'Ami'});
+    else if (ami.error) st.unshift({ami: 'error', name: (r.boss || {}).name || 'Ami', note: ami.error});
     ty.hidden = !st.length || chat.searching;
     const stClose = x => h('button', {class: 'stx', title: 'Stop showing this', onclick: () => {
       localStorage.setItem('stdis', JSON.stringify(stDis.concat([x.name + ':' + x.msg]).slice(-300))); pollChat(); }}, '×');
-    put('typing', st, () => st.map(x => h('span', {class: 'stl'}, stClose(x), h('b', {}, x.name), ' ',
+    put('typing', st, () => st.map(x => x.ami ? h('span', {class: 'stl'}, h('b', {}, x.name), ' ',
+        x.ami === 'busy' ? h('span', {class: 'dots'}, 'is thinking') : h('span', {}, 'on the server cannot answer: ' + x.note + ' ', h('a', {href: '/account'}, 'Settings'))) :
+      h('span', {class: 'stl'}, stClose(x), h('b', {}, x.name), ' ',
       x.state === 'working' ? h('span', {class: 'dots', title: x.also ? 'It is at work and has not answered here yet. Roostry cannot see which of its requests it is on: this line shows in every room that still waits for its answer, until it posts here. The dots in the room list show only where it was asked last.' : ''},
         (x.also ? 'is working, not answered here yet' : 'is working on it') + (x.note ? ': ' + x.note : '')) :
       x.state === 'seen' ? 'has seen it' :

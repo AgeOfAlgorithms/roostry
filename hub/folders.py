@@ -95,6 +95,31 @@ def is_hook(command, arg):
     return bool(re.search(r'(?:%s"|"\s+hook)\s+%s(?!\S)' % (re.escape(MARK), re.escape(arg)), command or ''))
 
 
+def browse(path):
+    """the folders inside a folder of this PC, for the page's folder chooser (a browser has none of its own that
+    gives a path). '' is the home folder, '::' the list of drives (Windows)"""
+    win = os.name == 'nt'
+    path = str(path or '').strip()
+    if path == '::' and win:
+        drives = ['%s:\\' % d for d in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' if os.path.isdir('%s:\\' % d)]
+        return {'path': '', 'parent': None, 'dirs': [{'name': d, 'path': d} for d in drives], 'error': ''}
+    p = os.path.abspath(path) if path and os.path.isdir(path) else os.path.expanduser('~')
+    up = os.path.dirname(p)
+    names, err = [], ''
+    try:
+        for e in os.scandir(p):
+            try:
+                if e.is_dir() and not e.name.startswith(('.', '$')) and not (e.is_symlink() or e.is_junction()):   # (Windows' old alias folders: not real places)
+                    names.append(e.name)
+            except OSError:
+                pass
+    except OSError:
+        err = 'This folder cannot be read.'
+    names.sort(key=str.lower)
+    return {'path': p, 'parent': up if up != p else ('::' if win else None), 'error': err,
+            'dirs': [{'name': n, 'path': os.path.join(p, n)} for n in names[:1000]]}
+
+
 class Folders:
     def __init__(self, hub, root, data):
         self.hub, self.root = hub, root
@@ -448,6 +473,9 @@ class Folders:
         async def get(_):
             return web.json_response({'folders': self.listing()}, headers={'Cache-Control': 'no-store'})
 
+        async def look(req):                                    # (admins only: the middleware keeps others out)
+            return web.json_response(browse(req.query.get('path')), headers={'Cache-Control': 'no-store'})
+
         async def add(req):
             if not guard(req):
                 return web.json_response({'ok': False}, status=403)
@@ -481,7 +509,7 @@ class Folders:
             self._ui = cfg['ui']
             return web.json_response({'ok': True})
 
-        return [web.get('/api/folders', get), web.post('/api/folders/add', add),
+        return [web.get('/api/folders', get), web.get('/api/folders/browse', look), web.post('/api/folders/add', add),
                 web.post('/api/folders/remove', remove), web.get('/api/settings', settings_get),
                 web.post('/api/settings', settings_set), web.get('/api/connect', connect_get),
                 web.post('/api/connect/install', connect_set), web.post('/api/connect/wake', wake_set),

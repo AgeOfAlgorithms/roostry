@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -359,7 +360,8 @@ class Completions(BaseHTTPRequestHandler):
             room = re.search(r'\[#(\S+)\]', body['messages'][1]['content']).group(1)
             msg = {'role': 'assistant', 'content': None, 'tool_calls': [{'id': 'c1', 'type': 'function', 'function': {
                 'name': 'say', 'arguments': json.dumps({'room': room, 'text': 'From the other API: @ssssssss please look.'})}}]}
-        out = json.dumps({'choices': [{'message': msg, 'finish_reason': 'stop'}]}).encode()
+        out = json.dumps({'choices': [{'message': msg, 'finish_reason': 'stop'}],
+                          'usage': {'prompt_tokens': 70, 'completion_tokens': 5}}).encode()
         self.send_response(200)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(out)))
@@ -377,13 +379,35 @@ check('an address on another machine must be https', not b.get('ok') and 'https'
 s, b, *_ = http('/api/auth/ami', {'on': True, 'kind': 'openai', 'url': 'http://127.0.0.1:%d/v1' % srv.server_port, 'model': 'local-model'}, cookie=sam)
 v = b.get('ami') or {}
 check('the admin gives another API\'s address and model', b.get('ok') and v.get('kind') == 'openai' and v.get('model') == 'local-model' and v.get('on'), b)
+check('while it is at work on a room, the page of that room is told so',
+      (http('/api/chat?room=%d' % gen, cookie=sam)[1].get('ami') or {}).get('busy') is True)
 check('... and what was waiting goes to that API, which answers through the same tools',
       wait_for(lambda: len(ami_lines()) == 3) and 'From the other API' in ami_lines()[-1], ami_lines())
 check('... asked for the model the admin named, with the key', SEEN and SEEN[0][0] == '/v1/chat/completions'
       and SEEN[0][2]['model'] == 'local-model' and SEEN[0][1] == 'Bearer sk-test-secret-123'
       and [t['function']['name'] for t in SEEN[0][2]['tools']] == ['list_rooms', 'list_agents', 'read_room', 'say', 'open_room'], SEEN[:1])
+check('... and not once it is done', wait_for(lambda: (http('/api/chat?room=%d' % gen, cookie=sam)[1].get('ami') or {}).get('busy') is False))
+api = http('/api/usage?api=1', cookie=sam)[1].get('api') or {}
+rows = {(r['person'], r['model']): r for r in api.get('rows', [])}
+other = [r for r in api.get('rows', []) if r['model'] == 'local-model']
+check('the admin\'s Usage tab counts what Ami spent at the API, per person and model',
+      len(other) == 1 and other[0]['day'] == [1, 2, 140, 10] and other[0]['month'] == [1, 2, 140, 10]
+      and len({r['person'] for r in api['rows'] if r['model'] != 'local-model'}) == 2, api)
+check('... which other people cannot read', http('/api/usage?api=1', cookie=kim)[0] == 403)
+http('/api/auth/ami', {'kind': 'openai', 'url': 'http://127.0.0.1:1/v1'}, cookie=sam)
+http('/api/chat/send', {'room': gen, 'text': 'is anyone there?'}, cookie=sam)
+check('an API that cannot be reached: the admin is told in the room, other people are not',
+      wait_for(lambda: 'no connection' in (http('/api/chat?room=%d' % gen, cookie=sam)[1].get('ami') or {}).get('error', ''))
+      and not (http('/api/chat?room=%d' % gen, cookie=kim)[1].get('ami') or {}).get('error'),
+      http('/api/chat?room=%d' % gen, cookie=sam)[1].get('ami'))
 s, b, *_ = http('/api/auth/ami', {'on': False}, cookie=sam)
 srv.shutdown()
+
+# ---- the folder chooser of the Connect tab (a browser has none that gives a path): the hub PC's folders, admins only
+s, b, *_ = http('/api/folders/browse?path=' + urllib.parse.quote(TMP), cookie=sam)
+check('the admin can look through the folders of the hub\'s PC to choose one',
+      s == 200 and os.path.samefile(b['path'], TMP) and b['parent'] and all(os.path.isdir(d['path']) for d in b['dirs']), b)
+check('... other people cannot', http('/api/folders/browse', cookie=kim)[0] == 403)
 
 # ---- other devices: https only, when an admin says so
 import socket
