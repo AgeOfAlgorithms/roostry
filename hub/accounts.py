@@ -37,7 +37,7 @@ PIC_KINDS = ((b'\x89PNG\r\n\x1a\n', 'image/png'), (b'\xff\xd8\xff', 'image/jpeg'
 # What a person who is not an admin may call: their rooms and their own account. Everything else (the queue, folders,
 # settings, schedules, the library, removing agents and rooms) acts on the PC Roostry runs on, which is the admin's.
 MEMBER = {'GET': ('/', '/favicon.ico', '/logo.svg', '/account', '/login', '/api/up', '/api/state', '/api/chat', '/api/avatar',
-                  '/api/chat/search', '/file'),
+                  '/api/chat/search', '/file', '/api/library'),      # (the library: for them, what was attached in their rooms)
           'POST': ('/api/chat/send', '/api/chat/new', '/api/chat/quick', '/api/chat/fav', '/api/chat/order', '/api/chat/invite',
                    '/api/upload')}
 
@@ -146,6 +146,12 @@ class Accounts:
 
     def people(self):
         return [self.person(r[0]) for r in self.db.execute('SELECT id FROM people ORDER BY id')]
+
+    def last_here(self, pid):
+        """when a person last used a sign-in that still holds (written at most every five minutes), or None when
+        they are signed out everywhere"""
+        return self.db.execute('SELECT MAX(last) FROM signins WHERE person=? AND last>?',
+                               (pid, time.time() - SESSION_IDLE)).fetchone()[0]
 
     def empty(self):
         return not self.db.execute('SELECT 1 FROM people LIMIT 1').fetchone()

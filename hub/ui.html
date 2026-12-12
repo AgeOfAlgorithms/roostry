@@ -540,6 +540,7 @@
       <span>numbers: how often (11w 24r = wrote 11 times, read 24)</span>
       <span style="margin-left:auto"><button class="x" id="g-in" title="Zoom in">+</button> <button class="x" id="g-out" title="Zoom out">−</button> <button class="x" id="g-fit">Fit</button> <button class="x" id="g-free" title="Let every node you placed float again">Release pins</button></span></div>
     <div class="legend dim" style="padding-top:2px">Ctrl + scroll (or + / −) to zoom, drag the background to pan, drag a node to pin it (click it to release). Hover a node or a line to trace it. Right-click a node to hide it.</div></div>
+  <div id="ov-people-box" hidden><h2>People</h2><div class="tablewrap" id="ov-people"></div></div>
   <h2>Sessions and what they work on</h2><div class="tablewrap" id="ov-sessions"></div>
   <h2>Shared areas: written by one session, read by another</h2><div class="tablewrap" id="ov-deps"></div>
   <h2>Overlaps</h2><div class="tablewrap" id="ov-overlaps"></div>
@@ -571,9 +572,9 @@
 <div id="view-library" hidden>
   <div class="addrow" style="align-items:center"><input type="text" id="lib-q" placeholder="Filter by name, session, room or path…" aria-label="Filter the library">
     <label class="dim" style="white-space:nowrap;font-size:calc(13px * var(--fs, 1))"><input type="checkbox" id="lib-docs" checked> documents only</label></div>
-  <h2>Skills</h2><div class="tablewrap" id="lib-skills"></div>
-  <h2>Shared in chat</h2><div class="tablewrap" id="lib-posted"></div>
-  <h2>Files more than one session uses</h2><div class="tablewrap" id="lib-files"></div>
+  <div class="lib-admin"><h2>Skills</h2><div class="tablewrap" id="lib-skills"></div></div>
+  <h2 id="lib-posted-h">Shared in chat</h2><div class="tablewrap" id="lib-posted"></div>
+  <div class="lib-admin"><h2>Files more than one session uses</h2><div class="tablewrap" id="lib-files"></div></div>
 </div>
 <dialog id="preview" style="width:min(900px,94vw)">
   <div style="display:flex;gap:12px;align-items:flex-start"><div style="flex:1;min-width:0"><div style="font-weight:650;font-size:calc(15px * var(--fs, 1))" id="pv-title"></div>
@@ -933,8 +934,8 @@ function showMe() {                    // (who is signed in: their picture and n
   const me = chat.me, b = $('nav-me');
   b.hidden = false; b.title = 'Signed in as ' + me.name + ': your account, picture and PCs';
   b.replaceChildren(pic(me.id, 'av sm'), me.name);
-  for (const v of ['schedules', 'queue', 'overview', 'usage', 'library', 'folders', 'settings']) $('nav-' + v).hidden = !me.admin;
-  if (!me.admin && view !== 'chat') setView('chat');
+  for (const v of ['schedules', 'queue', 'overview', 'usage', 'folders', 'settings']) $('nav-' + v).hidden = !me.admin;
+  if (!me.admin && view !== 'chat' && view !== 'library') setView('chat');       // (the library is everyone's: their rooms' files)
 }
 function setView(v) {
   view = v; localStorage.setItem('view', v);
@@ -974,6 +975,14 @@ async function loadOverview() {
     h('div', {class: 'dim', style: 'margin-top:4px;font-size:calc(12px * var(--fs, 1))'}, 'The graph builds itself from what sessions do: ' +
       o.edges + ' connections to ' + o.files + ' files seen in the last 30 days · ' + o.skills + ' skills indexed')]);
   drawGraph(o);
+  const ppl = o.people || [];                          // (accounts: who is here, and how many agents are theirs)
+  $('ov-people-box').hidden = !ppl.length;
+  put('ov-people', ppl.map(p => [p.id, p.name, p.admin, p.off, p.signed_in, p.ago === null ? -1 : Math.floor(p.ago / 60), p.agents, p.open, p.listening]), () =>
+    T(['Person', 'State', 'Agents', 'Last here'], ppl.map(p => h('tr', {class: p.signed_in && !p.off ? '' : 'faded'},
+      h('td', {class: 'nowrap'}, pic(p.id, 'av sm'), ' ', p.name, p.admin ? chip('admin') : null, chat.me && chat.me.id === p.id ? chip('you') : null),
+      h('td', {class: 'nowrap'}, p.off ? 'account closed' : !p.signed_in ? 'signed out' : p.ago < 600 ? 'here now' : 'signed in'),
+      h('td', {class: 'nowrap'}, p.agents ? p.agents + (p.agents === 1 ? ' agent' : ' agents') + ' \u00b7 ' + p.open + ' open, ' + p.listening + ' listening' : h('span', {class: 'dim'}, 'none yet')),
+      h('td', {class: 'nowrap num'}, p.ago === null ? '' : p.ago < 600 ? 'now' : ago(p.ago)))), ''));
   put('ov-sessions', o.sessions.map(x => [x.handle, x.open, x.listening, x.focus, x.works, x.skills, x.role, x.connected, Math.floor(x.ago / 30)]), () =>
     T(['Agent', 'State', 'Works on', 'Description', 'Skills used', 'Last heard'], o.sessions.map(x => h('tr', {class: x.open ? '' : 'faded'},
       h('td', {class: 'nowrap'}, x.handle, x.role ? chip('orchestrator') : null, x.kind !== 'claude' ? chip(x.kind) : null),
@@ -1232,6 +1241,10 @@ function renderLibrary() {
   const T = (heads, rows, none) => rows.length ? h('table', {}, h('thead', {}, h('tr', {}, heads.map(x => h('th', {}, x)))),
                                                    h('tbody', {}, rows)) : h('div', {class: 'empty'}, none);
   const who = list => list.map(u => chip(u[0] + ' ×' + u[1]));
+  const all = lib.admin !== false;                     // (another person: the files attached in their rooms, nothing of the admin's PC)
+  document.querySelectorAll('#view-library .lib-admin').forEach(x => { x.hidden = !all; });
+  $('lib-docs').parentElement.hidden = !all;
+  $('lib-posted-h').textContent = all ? 'Shared in chat' : 'Files attached in your rooms';
   const skills = lib.skills.filter(s => hit(s.name, s.description, s.users.map(u => u[0]).join(' ')));
   $('lib-skills').replaceChildren(T(['Skill', 'What it is for', 'Used by', 'Uses'], skills.map(s => h('tr', {class: s.uses ? '' : 'faded'},
     h('td', {class: 'nowrap'}, s.path ? h('button', {class: 'linkish', title: s.path, onclick: () => preview(s.path)}, s.name) : s.name),
@@ -1242,7 +1255,8 @@ function renderLibrary() {
     h('td', {class: 'job'}, fileCell(p.path), p.exists ? null : h('span', {class: 'dim'}, '  (gone)')),
     h('td', {class: 'nowrap'}, p.by), h('td', {class: 'nowrap'}, '#' + p.room),
     h('td', {class: 'nowrap num'}, ago(lib.now - p.ts)), h('td', {class: 'num'}, p.n))),
-    'No file has been shared in a chat message yet. A path or a markdown link in a message counts.'));
+    all ? 'No file has been shared in a chat message yet. A path or a markdown link in a message counts.'
+        : 'Nothing has been attached in a room you are in yet. Pictures and documents pasted or dropped into a message show up here.'));
   const files = lib.files.filter(f => (!docs || f.doc) && hit(f.path, f.area, f.writers.concat(f.readers).map(u => u[0]).join(' ')));
   $('lib-files').replaceChildren(T(['File', 'Area', 'Written by', 'Read by', 'Sessions'], files.map(f => h('tr', {},
     h('td', {class: 'job'}, fileCell(f.path, true)), h('td', {class: 'nowrap'}, f.area), h('td', {}, who(f.writers)),
