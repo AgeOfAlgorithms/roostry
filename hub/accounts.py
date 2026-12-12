@@ -31,6 +31,8 @@ RESERVED = {'user', 'system', 'hub', 'orchestrator', 'admin', 'everyone', 'here'
 MIN_PW, MAX_PW = 10, 256
 OPEN = ('/login', '/favicon.ico', '/logo.svg', '/api/up', '/api/auth/state', '/api/auth/login', '/api/auth/signup')   # (no session needed)
 LOCAL = ('127.0.0.1', '::1')
+MAX_PIC = 1024 * 1024                # a profile picture (the page shrinks it to 256 px first)
+PIC_KINDS = ((b'\x89PNG\r\n\x1a\n', 'image/png'), (b'\xff\xd8\xff', 'image/jpeg'), (b'RIFF', 'image/webp'))
 # What a person who is not an admin may call: their rooms and their own account. Everything else (the queue, folders,
 # settings, schedules, the library, removing agents and rooms) acts on the PC Roostry runs on, which is the admin's.
 MEMBER = {'GET': ('/', '/favicon.ico', '/logo.svg', '/account', '/login', '/api/up', '/api/state', '/api/chat', '/api/avatar',
@@ -80,6 +82,11 @@ class Accounts:
             CREATE TABLE IF NOT EXISTS device_keys (id INTEGER PRIMARY KEY AUTOINCREMENT, person INT, key TEXT UNIQUE,
                 label TEXT, created REAL, last REAL, revoked REAL);
         ''')
+        for col in ('pic BLOB', 'pic_kind TEXT', 'pic_at REAL'):      # (the person's own picture)
+            try:
+                db.execute('ALTER TABLE people ADD COLUMN ' + col)
+            except Exception:
+                pass
         db.commit()
 
     # ------------------------------------------------------------------------------------------------- people
@@ -102,6 +109,36 @@ class Accounts:
             r = self.db.execute('SELECT name FROM people WHERE id=?', (str(participant)[2:],)).fetchone() \
                 if str(participant).startswith('u:') and str(participant)[2:].isdigit() else None
         return r[0] if r else None
+
+    def _row(self, participant):
+        """the people row id behind a participant id"""
+        if participant == 'user':
+            r = self.db.execute('SELECT MIN(id) FROM people').fetchone()
+            return r[0] if r else None
+        return int(str(participant)[2:]) if str(participant).startswith('u:') and str(participant)[2:].isdigit() else None
+
+    def set_picture(self, pid, data):
+        """a person's own picture: a PNG, JPEG or WebP image (told by its first bytes, not by what the sender says)"""
+        if not data:
+            self.db.execute('UPDATE people SET pic=NULL, pic_kind=NULL, pic_at=? WHERE id=?', (time.time(), pid))
+            self.db.commit()
+            return
+        if len(data) > MAX_PIC:
+            raise Refused('The picture is larger than 1 MB.')
+        kind = next((k for magic, k in PIC_KINDS if data.startswith(magic)), None)
+        if kind == 'image/webp' and data[8:12] != b'WEBP':
+            kind = None
+        if not kind:
+            raise Refused('A picture is a PNG, JPEG or WebP image.')
+        self.db.execute('UPDATE people SET pic=?, pic_kind=?, pic_at=? WHERE id=?', (data, kind, time.time(), pid))
+        self.db.commit()
+
+    def picture(self, participant, version_only=False):
+        """(bytes, kind, when set) of a person's own picture, or None when they have none"""
+        pid = self._row(participant)
+        r = pid and self.db.execute('SELECT %s, pic_kind, pic_at FROM people WHERE id=? AND pic IS NOT NULL'
+                                    % ('NULL' if version_only else 'pic'), (pid,)).fetchone()
+        return r or None
 
     def people(self):
         return [self.person(r[0]) for r in self.db.execute('SELECT id FROM people ORDER BY id')]
@@ -322,6 +359,7 @@ class Accounts:
             me = req.get('person')
             out = {'server': self.server, 'first': self.server and self.empty(), 'me': me and {k: me[k] for k in ('name', 'admin')}}
             if me:
+                out['id'], out['pic'] = self.participant(me), bool(self.picture(self.participant(me), True))
                 out['keys'] = self.keys(me['id'])
                 if me['admin']:
                     out['people'] = self.people()
@@ -400,6 +438,17 @@ class Accounts:
             self.revoke_key(req['person']['id'], int((await req.json()).get('id') or 0))
             return web.json_response({'ok': True})
 
+        async def picture(req):                           # (the body is the image itself)
+            try:
+                self.set_picture(req['person']['id'], await req.read())
+            except Refused as e:
+                return no(e)
+            return web.json_response({'ok': True})
+
+        async def picture_remove(req):
+            self.set_picture(req['person']['id'], None)
+            return web.json_response({'ok': True})
+
         def signed(f):                                    # (Local mode has no people: these answer 404 there)
             async def g(req):
                 if not self.server or not req.get('person'):
@@ -424,4 +473,5 @@ class Accounts:
                 web.post('/api/auth/login', server_only(login)), web.post('/api/auth/signup', server_only(signup)),
                 web.post('/api/auth/logout', signed(logout)), web.post('/api/auth/password', signed(password)),
                 web.post('/api/auth/invite', signed(invite)), web.post('/api/auth/person', signed(person_off)),
+                web.post('/api/auth/picture', signed(picture)), web.post('/api/auth/picture/remove', signed(picture_remove)),
                 web.post('/api/auth/key', signed(key_new)), web.post('/api/auth/key/revoke', signed(key_revoke))]

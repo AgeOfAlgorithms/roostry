@@ -69,6 +69,14 @@
       <button type="button" id="out">Sign out</button></div>
   </div>
   <div class="card">
+    <h2>Your picture</h2>
+    <p>Shown beside your messages. Roostry keeps a small copy (256 pixels), not the file you choose.</p>
+    <div class="row" style="margin-top:0"><img id="face" alt="" style="width:64px;height:64px;border-radius:50%;object-fit:cover;border:1px solid var(--line)">
+      <button type="button" id="pic-pick">Choose a picture</button><button type="button" id="pic-none" hidden>Remove it</button>
+      <input type="file" id="pic-file" accept="image/png,image/jpeg,image/webp" hidden></div>
+    <div class="err" id="picerr" role="alert"></div>
+  </div>
+  <div class="card">
     <h2>Your PCs</h2>
     <p>A device key tells Roostry that the agents on a PC are yours. Make one for each PC you run agents on. It is shown once; anyone who has it can register agents in your name, so keep it like a password.</p>
     <table id="keys"></table>
@@ -132,6 +140,7 @@ function account() {
         el('td', {className: 'r'}, el('button', {type: 'button', textContent: 'Revoke', onclick: async () => {
           if (confirm('Revoke the key "' + k.label + '"? Agents on that PC can no longer register as yours.')) { await post('/api/auth/key/revoke', {id: k.id}); load(); } }})))
     : el('tr', {}, el('td', {className: 'note'}, 'No keys yet.'))));
+  $('face').src = '/api/avatar?a=' + encodeURIComponent(st.id) + '&t=' + Date.now(); $('pic-none').hidden = !st.pic;
   $('admin').hidden = !me.admin;
   if (me.admin) {
     $('people').replaceChildren(...st.people.map(p => {
@@ -144,6 +153,21 @@ function account() {
     $('inv-open').textContent = st.invites ? st.invites + ' unused code' + (st.invites > 1 ? 's' : '') + ' out' : '';
   }
 }
+$('pic-pick').onclick = () => $('pic-file').click();
+$('pic-file').onchange = async () => {
+  const f = $('pic-file').files[0]; $('pic-file').value = ''; $('picerr').textContent = '';
+  if (!f) return;
+  try {                                                      // (cut to a square, 256 px, as PNG: small, and without the
+    const bmp = await createImageBitmap(f), c = document.createElement('canvas'), n = Math.min(bmp.width, bmp.height);   //  camera's hidden data)
+    c.width = c.height = 256;
+    c.getContext('2d').drawImage(bmp, (bmp.width - n) / 2, (bmp.height - n) / 2, n, n, 0, 0, 256, 256);
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/png'));
+    const r = await fetch('/api/auth/picture', {method: 'POST', headers: {'X-Hub': '1', 'Content-Type': 'image/png'}, body: blob}).then(x => x.json());
+    if (!r.ok) $('picerr').textContent = r.error || 'That did not work.';
+  } catch (e) { $('picerr').textContent = 'That file could not be read as a picture.'; }
+  load();
+};
+$('pic-none').onclick = async () => { await post('/api/auth/picture/remove'); load(); };
 $('out').onclick = async () => { await post('/api/auth/logout'); location.href = '/login'; };
 $('knew').onclick = async () => {
   const r = await post('/api/auth/key', {label: $('klabel').value.trim()});

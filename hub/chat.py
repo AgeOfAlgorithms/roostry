@@ -163,6 +163,7 @@ class Chat:
     def person(self, person):
         """the participant id of a signed-in person, known to the rooms from here on"""
         pid = self.hub.accounts.participant(person)
+        self.db.execute('UPDATE agents SET last=? WHERE agent=? AND last<?', (time.time(), pid, time.time() - 3600))   # (still around)
         if pid != 'user' and not self.db.execute('SELECT 1 FROM agents WHERE agent=?', (pid,)).fetchone():
             self.db.execute("INSERT INTO agents (agent, handle, kind, last) VALUES (?,?,'user',?)", (pid, person['name'], time.time()))
             g = self.room('general')
@@ -282,6 +283,8 @@ class Chat:
         for agent, hd, al in rows:
             if hd.lower() == h:
                 return agent
+        if h == self.pname('user').lower():            # (the first person, by their account's name)
+            return 'user'
         if past:
             r = self.db.execute('SELECT p.agent FROM past_names p JOIN agents a ON a.agent=p.agent WHERE p.name=?',
                                 (h,)).fetchone()
@@ -318,6 +321,10 @@ class Chat:
             return open(os.path.join(here, 'logo.svg'), encoding='utf-8').read(), False
         if agent == BOSS:                         # (a PNG, served as itself by the route; this text only versions it)
             return 'ami.png %d' % os.path.getmtime(os.path.join(here, 'ami.png')), False
+        if self.is_person(agent):                 # (a person's own picture is an image, served as itself by the route)
+            own = self.hub.accounts.picture(agent, True)
+            if own:
+                return 'person %s' % own[2], True
         r = self.db.execute('SELECT avatar, kind FROM agents WHERE agent=?', (agent,)).fetchone()
         if r and r[0]:
             return r[0], True
@@ -489,6 +496,8 @@ class Chat:
                  'owner': owner, 'owner_name': self.hub.accounts.name_of(owner) if owner else None,
                  'gone': bool(agent in gone and last < (gone[agent] or 0)),
                  'wake_failed': failed[agent][0][:200] if agent in failed and last < failed[agent][1] else ''}
+            if kind == 'user':                         # (a person: listed by their account's name)
+                a['handle'] = a['own'] = self.pname(agent)
             if agent == holder:
                 boss = a
             else:
@@ -1426,6 +1435,11 @@ class Chat:
             if (req.query.get('a') or '') == BOSS:
                 return web.FileResponse(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ami.png'), headers={
                     'Cache-Control': 'max-age=86400' if req.query.get('v') else 'no-store'})
+            own = self.hub.accounts.picture(req.query.get('a') or '') if self.is_person(req.query.get('a') or '') else None
+            if own:                                            # (a person's own picture: bytes the hub checked to be an image)
+                return web.Response(body=own[0], content_type=own[1], headers={
+                    'Cache-Control': 'max-age=86400' if req.query.get('v') else 'no-store',
+                    'Content-Security-Policy': "default-src 'none'", 'X-Content-Type-Options': 'nosniff'})
             svg = self.picture(req.query.get('a') or '')[0]
             return web.Response(text=svg, content_type='image/svg+xml', headers={
                 'Cache-Control': 'max-age=86400' if req.query.get('v') else 'no-store',

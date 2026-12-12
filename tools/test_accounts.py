@@ -50,21 +50,24 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 OPENER = urllib.request.build_opener(NoRedirect)
+LAST = {}                              # (the last answer's content type and bytes)
 
 
-def http(path, body=None, cookie=None, headers=None):
+def http(path, body=None, cookie=None, headers=None, raw=None):
     """-> (status, json or text, the session cookie the answer set or None, Location)"""
     h = dict({'Content-Type': 'application/json', 'X-Hub': '1'}, **(headers or {}))
     if cookie:
         h['Cookie'] = 'roostry_session=' + cookie
     h = {k: v for k, v in h.items() if v is not None}
     req = urllib.request.Request('http://127.0.0.1:%d%s' % (PORT + 1, path),
-                                 data=json.dumps(body).encode() if body is not None else None, headers=h)
+                                 data=raw if raw is not None else json.dumps(body).encode() if body is not None else None, headers=h)
     try:
         r = OPENER.open(req, timeout=10)
     except urllib.error.HTTPError as e:
         r = e
-    raw, sc = r.read().decode('utf-8', 'replace'), r.headers.get('Set-Cookie') or ''
+    data, sc = r.read(), r.headers.get('Set-Cookie') or ''
+    LAST['type'], LAST['bytes'] = r.headers.get('Content-Type'), data
+    raw = data.decode('utf-8', 'replace')
     try:
         raw = json.loads(raw)
     except ValueError:
@@ -237,6 +240,32 @@ s3, b3, *_ = http('/file?path=hub/ORCHESTRATOR.md', cookie=kim)
 check('... nor files of the PC Roostry runs on (the admin can)', s != 200 and s2 == 200 and s3 != 200, (s, s2, s3))
 s, b, *_ = http('/api/state', cookie=kim)
 check('... and sees nothing of its queue', s == 200 and b.get('running') == [] and b.get('history') == [] and 'settings' in b, str(b)[:200])
+
+# ---- a person in another person's room, by invitation
+s, b, *_ = http('/api/chat/invite', {'room': sroom, 'invite': ['kim']}, cookie=sam)
+check('a person can be invited into a room, and then sees it', b.get('invited') == ['kim'] and 'sams-room' in rooms_of(kim), (b, sorted(rooms_of(kim))))
+s, b, *_ = http('/api/chat/send', {'room': sroom, 'text': 'thanks for the invitation'}, cookie=kim)
+check('... and can write there', s == 200 and b.get('ok'), (s, b))
+
+# ---- your own picture
+PNG = b'\x89PNG\r\n\x1a\n' + b'\x00' * 64
+s, b, *_ = http('/api/avatar?a=u:2', cookie=kim)
+check('a person without a picture gets a drawn one', 'svg' in (LAST['type'] or ''), LAST['type'])
+s, b, *_ = http('/api/auth/picture', cookie=kim, raw=b'<svg onload="alert(1)"></svg>')
+check('a picture that is not an image is refused', s == 400, (s, b))
+s, b, *_ = http('/api/auth/picture', cookie=kim, raw=PNG + b'\x00' * (1024 * 1024))
+check('... and one over 1 MB', s == 400, (s, b))
+s, b, *_ = http('/api/auth/picture', cookie=kim, raw=PNG)
+s2, b2, *_ = http('/api/avatar?a=u:2', cookie=sam)
+check('a person uploads their picture, and everyone signed in sees it', s == 200 and LAST['type'] == 'image/png' and LAST['bytes'] == PNG, (s, LAST['type']))
+v1 = {a['id']: a['pic'] for a in http('/api/chat', cookie=sam)[1]['agents']}.get('u:2')
+s, b, *_ = http('/api/auth/picture/remove', {}, cookie=kim)
+s2, b2, *_ = http('/api/avatar?a=u:2', cookie=sam)
+t2 = LAST['type']
+v2 = {a['id']: a['pic'] for a in http('/api/chat', cookie=sam)[1]['agents']}.get('u:2')
+check('... removes it again, and the window is told that it changed', 'svg' in (t2 or '') and v1 and v2 and v1 != v2, (t2, v1, v2))
+s, b, *_ = http('/api/avatar?a=u:2')
+check('nobody sees it without signing in', s == 401, s)
 check('the key is not in the log', key not in open(os.path.join(TMP, 'hub.log'), encoding='utf-8', errors='replace').read())
 s, b, *_ = http('/api/auth/key/revoke', {'id': kid}, cookie=sam)
 s2, b2, *_ = http('/api/auth/state', cookie=kim)
