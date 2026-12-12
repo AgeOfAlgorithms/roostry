@@ -1392,8 +1392,13 @@ const TOKEN = new RegExp([
    '|(?<![\\w/\\\\:.~-])\\/(?:[^\\s"\'<>|*?`()\\[\\]/]+\\/)+[^\\s"\'<>|*?`()\\[\\]/]+\\.[A-Za-z0-9]{1,8}(?::\\d+(?::\\d+)?)?(?![\\w/]))',
                                                                        //   or /a/file.ext on Linux and macOS (a file only:
                                                                        //   '/api/chat' in a sentence is not a path)
-  '((?<![\\w/\\\\.])@[A-Za-z0-9](?:[\\w.\\-]*\\w)?)'                     // 6 mention (not a full stop after it)
+  '((?<![\\w/\\\\.])@[A-Za-z0-9](?:[\\w.\\-]*\\w)?)',                    // 6 mention (not a full stop after it)
+  '((?<![\\w/\\\\.&#])#[A-Za-z0-9](?:[\\w\\-]*\\w)?)'                     // 7 a room, when there is one by that name
 ].join('|'), 'gi');
+function roomNamed(name) {                           // (a room the reader has; direct messages have no # name)
+  const n = name.toLowerCase();
+  return chat.rooms.find(r => r.kind !== 'dm' && r.name.toLowerCase() === n);
+}
 function inline(text, files) {
   const out = []; let at = 0, m;
   TOKEN.lastIndex = 0;
@@ -1417,6 +1422,10 @@ function inline(text, files) {
     else if (m[6]) { const me = /^@(user|everyone|all|here)$/i.test(t), at = h('span', {class: 'at' + (me ? ' me' : '')}, t);
       if (!me) { at.classList.add('who'); at.onclick = () => openAgent(t); }
       out.push(at); }
+    else if (m[7]) { const r = roomNamed(t.slice(1));   // (#42, #fff and '#notaroom' stay as they were written)
+      if (!r) out.push(t);
+      else { const el = h('span', {class: 'at who room', title: 'Open #' + r.name + (r.topic ? ' \u2014 ' + r.topic : '')}, '#' + r.name);
+        el.onclick = () => openRoom(r.id); out.push(el); } }
     at = m.index + t.length;
   }
   if (at < text.length) out.push(text.slice(at));
@@ -1791,11 +1800,27 @@ async function pollChat() {
 const box = $('box'), pop = $('pop');
 let picks = [], pick = 0;
 function grow() { box.style.height = 'auto'; box.style.height = Math.min(180, box.scrollHeight + 2) + 'px'; }
-function atWord() {
-  const m = box.value.slice(0, box.selectionStart).match(/(^|\s)@([\w.\-]*)$/);
+function atWord(sigil) {                             // the @name or #room being typed at the cursor, or null
+  const m = box.value.slice(0, box.selectionStart).match(sigil === '#' ? /(^|\s)#([\w\-]*)$/ : /(^|\s)@([\w.\-]*)$/);
   return m ? m[2] : null;
 }
+function showRooms(w) {                              // '#': the reader's rooms, by name first, then by description
+  const q = w.toLowerCase(), rooms = chat.rooms.filter(r => r.kind !== 'dm');
+  picks = rooms.filter(r => r.name.toLowerCase().startsWith(q)).concat(
+    rooms.filter(r => !r.name.toLowerCase().startsWith(q) && (r.name + ' ' + (r.topic || '')).toLowerCase().includes(q)))
+    .slice(0, 40).map(r => ({room: true, handle: r.name, note: r.topic || ''}));
+  if (!picks.length) { pop.hidden = true; return; }
+  pick = Math.min(pick, picks.length - 1);
+  pop.replaceChildren(...picks.map((r, i) => {
+    const d = h('div', {class: i === pick ? 'on' : ''}, h('span', {}, '#' + r.handle), h('span', {class: 'nt'}, r.note));
+    d.onmousedown = e => { e.preventDefault(); choose(i); };
+    return d;
+  }));
+  pop.hidden = false;
+}
 function showPop() {
+  const hw = atWord('#');
+  if (hw !== null) return showRooms(hw);
   const w = atWord();
   if (w === null) { pop.hidden = true; return; }
   const room = chat.rooms.find(r => r.id === chat.room), inRoom = new Set((room && room.members) || []);
@@ -1817,7 +1842,8 @@ function showPop() {
   pop.hidden = false;
 }
 function choose(i) {
-  const a = picks[i], pos = box.selectionStart, before = box.value.slice(0, pos).replace(/@([\w.\-]*)$/, '@' + a.handle + ' ');
+  const a = picks[i], pos = box.selectionStart, before = a.room ? box.value.slice(0, pos).replace(/#([\w\-]*)$/, '#' + a.handle + ' ')
+    : box.value.slice(0, pos).replace(/@([\w.\-]*)$/, '@' + a.handle + ' ');
   box.value = before + box.value.slice(pos);
   box.selectionStart = box.selectionEnd = before.length;
   pop.hidden = true; box.focus();
