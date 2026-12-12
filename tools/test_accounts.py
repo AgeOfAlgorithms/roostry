@@ -25,6 +25,7 @@ os.makedirs(os.path.join(TMP, 'claude'))
 json.dump({'wake_notify': False}, open(os.path.join(TMP, 'config.json'), 'w'))
 PY = sys.executable
 fails = []
+KIM = 'u:3'                            # (kim is the third account: the id she has in rooms)
 
 
 def stop_test_hub():
@@ -123,7 +124,15 @@ check('the session token is kept only as a hash', tok and sam not in tok, tok)
 log = open(os.path.join(TMP, 'hub.log'), encoding='utf-8', errors='replace').read()
 check('neither is in the log', 'long enough' not in log and sam not in log)
 
-# ---- more people: by invitation only
+# ---- more people: anyone who can reach the hub, unless an admin asks for invitation codes
+s, b, *_ = http('/api/auth/state')
+check('joining is open unless an admin says otherwise', b.get('invite_only') is False, b)
+s, b, lee, *_ = http('/api/auth/signup', {'name': 'lee', 'password': 'a third long pw 33'})
+check('a second person joins without a code', s == 200 and lee, (s, b))
+s, b, *_ = http('/api/auth/join', {'invite_only': True}, cookie=lee)
+check('only an admin can ask for invitation codes', s == 403 and http('/api/auth/state')[1].get('invite_only') is False, (s, b))
+s, b, *_ = http('/api/auth/join', {'invite_only': True}, cookie=sam)
+check('the admin switches invitation codes on', s == 200 and http('/api/auth/state')[1].get('invite_only') is True, (s, b))
 s, b, *_ = http('/api/auth/signup', {'name': 'kim', 'password': 'another long pw 2'})
 check('a second account without an invitation is refused', s == 403 and 'invitation' in b.get('error', ''), b)
 s, b, *_ = http('/api/auth/signup', {'name': 'kim', 'password': 'another long pw 2', 'invite': 'guess'})
@@ -137,7 +146,7 @@ s, b, kim, *_ = http('/api/auth/signup', {'name': 'kim', 'password': 'another lo
 check('with the code, the second person gets an account', s == 200 and kim, (s, b))
 s, b, *_ = http('/api/auth/state', cookie=kim)
 check('... which is not an admin, and sees no list of people', b.get('me') == {'name': 'kim', 'admin': False} and 'people' not in b, b)
-s, b, *_ = http('/api/auth/signup', {'name': 'lee', 'password': 'a third long pw 33', 'invite': code})
+s, b, *_ = http('/api/auth/signup', {'name': 'max', 'password': 'a fourth long pw 4', 'invite': code})
 check('the code works once', s == 403, b)
 s, b, *_ = http('/api/auth/invite', {}, cookie=kim)
 check('only an admin invites', s == 403, b)
@@ -183,7 +192,7 @@ def owner_of(agent):
 out = cli('bbbbbbbb-acct', 'who')
 check('an agent on the hub\'s own PC, without a key, is the first person\'s', 'you are @' in out and owner_of('bbbbbbbb-acct') == 'user', (out[:200], owner_of('bbbbbbbb-acct')))
 out = cli('kkkkkkkk-acct', 'who', key=key)
-check('an agent that comes with a person\'s device key is that person\'s', 'you are @' in out and owner_of('kkkkkkkk-acct') == 'u:2', (out[:200], owner_of('kkkkkkkk-acct')))
+check('an agent that comes with a person\'s device key is that person\'s', 'you are @' in out and owner_of('kkkkkkkk-acct') == KIM, (out[:200], owner_of('kkkkkkkk-acct')))
 s, b, *_ = http('/api/chat', cookie=sam)
 ag = {a['id']: a for a in b.get('agents', [])}
 check('... and the window names the owner', ag.get('kkkkkkkk-acct', {}).get('owner_name') == 'kim' and ag.get('bbbbbbbb-acct', {}).get('owner_name') == 'sam', {k: v.get('owner_name') for k, v in ag.items()})
@@ -217,7 +226,7 @@ s, b, *_ = http('/api/chat/send', {'room': gen, 'text': 'sam says: hello all'}, 
 s, b, *_ = http('/api/chat?room=%d' % gen, cookie=sam)
 names = [(m['kind'], m['name']) for m in b['messages'] if 'says:' in m['text']]
 check('in the window each person\'s messages carry their name', names == [('user', 'kim'), ('user', 'sam')], names)
-check('the window is told who is looking', b.get('me', {}).get('name') == 'sam' and http('/api/chat', cookie=kim)[1]['me'] == {'id': 'u:2', 'name': 'kim', 'admin': False}, b.get('me'))
+check('the window is told who is looking', b.get('me', {}).get('name') == 'sam' and http('/api/chat', cookie=kim)[1]['me'] == {'id': KIM, 'name': 'kim', 'admin': False}, b.get('me'))
 out = cli('bbbbbbbb-acct', 'read', 'general')
 check('to an agent, its owner\'s message is the USER\'s', 'USER' in [ln for ln in out.splitlines() if 'sam says' in ln][0], out[-600:])
 check('... and another person\'s is not: it is named as another person', 'USER' not in [ln for ln in out.splitlines() if 'kim says' in ln][0]
@@ -257,22 +266,22 @@ check('... and can write there', s == 200 and b.get('ok'), (s, b))
 
 # ---- your own picture
 PNG = b'\x89PNG\r\n\x1a\n' + b'\x00' * 64
-s, b, *_ = http('/api/avatar?a=u:2', cookie=kim)
+s, b, *_ = http('/api/avatar?a=u:3', cookie=kim)
 check('a person without a picture gets a drawn one', 'svg' in (LAST['type'] or ''), LAST['type'])
 s, b, *_ = http('/api/auth/picture', cookie=kim, raw=b'<svg onload="alert(1)"></svg>')
 check('a picture that is not an image is refused', s == 400, (s, b))
 s, b, *_ = http('/api/auth/picture', cookie=kim, raw=PNG + b'\x00' * (1024 * 1024))
 check('... and one over 1 MB', s == 400, (s, b))
 s, b, *_ = http('/api/auth/picture', cookie=kim, raw=PNG)
-s2, b2, *_ = http('/api/avatar?a=u:2', cookie=sam)
+s2, b2, *_ = http('/api/avatar?a=u:3', cookie=sam)
 check('a person uploads their picture, and everyone signed in sees it', s == 200 and LAST['type'] == 'image/png' and LAST['bytes'] == PNG, (s, LAST['type']))
-v1 = {a['id']: a['pic'] for a in http('/api/chat', cookie=sam)[1]['agents']}.get('u:2')
+v1 = {a['id']: a['pic'] for a in http('/api/chat', cookie=sam)[1]['agents']}.get('u:3')
 s, b, *_ = http('/api/auth/picture/remove', {}, cookie=kim)
-s2, b2, *_ = http('/api/avatar?a=u:2', cookie=sam)
+s2, b2, *_ = http('/api/avatar?a=u:3', cookie=sam)
 t2 = LAST['type']
-v2 = {a['id']: a['pic'] for a in http('/api/chat', cookie=sam)[1]['agents']}.get('u:2')
+v2 = {a['id']: a['pic'] for a in http('/api/chat', cookie=sam)[1]['agents']}.get('u:3')
 check('... removes it again, and the window is told that it changed', 'svg' in (t2 or '') and v1 and v2 and v1 != v2, (t2, v1, v2))
-s, b, *_ = http('/api/avatar?a=u:2')
+s, b, *_ = http('/api/avatar?a=u:3')
 check('nobody sees it without signing in', s == 401, s)
 check('the key is not in the log', key not in open(os.path.join(TMP, 'hub.log'), encoding='utf-8', errors='replace').read())
 s, b, *_ = http('/api/auth/key/revoke', {'id': kid}, cookie=sam)

@@ -4,7 +4,8 @@ Roostry is always a server: used from its own PC by one person it is what it alw
 reach the same hub with their own accounts.
 
   people       a name and a password. Only a salted scrypt hash of the password is kept. The first account is the
-               admin, and can only be made from the hub's own PC. Later accounts need an invitation code from an admin.
+               admin, and can only be made from the hub's own PC. After that anyone who can reach the hub may join
+               (the user, 2026-12-12), unless an admin switches on "people need an invitation code".
   sessions     signing in gives the browser a cookie holding a random token; the hub keeps only the token's hash.
                Every page and API call needs it. HttpOnly, SameSite=Strict, Secure over HTTPS.
   device keys  a person makes one per PC, in the window. Roostry's commands on that PC send it, and the hub tags the
@@ -78,6 +79,7 @@ class Accounts:
             CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE COLLATE NOCASE,
                 pw TEXT, admin INT DEFAULT 0, created REAL, off REAL);
             CREATE TABLE IF NOT EXISTS signins (token TEXT PRIMARY KEY, person INT, created REAL, last REAL, what TEXT);
+            CREATE TABLE IF NOT EXISTS account_opts (k TEXT PRIMARY KEY, v TEXT);
             CREATE TABLE IF NOT EXISTS invites (code TEXT PRIMARY KEY, by INT, created REAL, used REAL, used_by INT);
             CREATE TABLE IF NOT EXISTS device_keys (id INTEGER PRIMARY KEY AUTOINCREMENT, person INT, key TEXT UNIQUE,
                 label TEXT, created REAL, last REAL, revoked REAL);
@@ -146,6 +148,17 @@ class Accounts:
     def empty(self):
         return not self.db.execute('SELECT 1 FROM people LIMIT 1').fetchone()
 
+    def invite_only(self):
+        """must a new person bring an invitation code? Off unless an admin switched it on"""
+        r = self.db.execute("SELECT v FROM account_opts WHERE k='invite_only'").fetchone()
+        return bool(r and r[0] == '1')
+
+    def set_invite_only(self, by, on):
+        if not (self.person(by) or {}).get('admin'):
+            raise Refused('Only an admin can do that.')
+        self.db.execute("INSERT OR REPLACE INTO account_opts (k, v) VALUES ('invite_only', ?)", ('1' if on else '0',))
+        self.db.commit()
+
     def check_new(self, name, pw):
         if not NAME.match(name or '') or name.lower() in RESERVED:
             raise Refused('A name is 2 to 32 letters, digits, dots, dashes or underscores, and starts with a letter or digit.')
@@ -162,7 +175,7 @@ class Accounts:
         if first and not local:
             raise Refused("The first account is made on the PC that runs Roostry.")
         code = None
-        if not first:
+        if not first and self.invite_only():
             code = self.db.execute('SELECT code FROM invites WHERE code=? AND used IS NULL AND created>?',
                                    (digest(str(invite or '')), time.time() - INVITE_LIFE)).fetchone()
             if not code:
@@ -357,7 +370,8 @@ class Accounts:
 
         async def state(req):
             me = req.get('person')
-            out = {'server': self.server, 'first': self.server and self.empty(), 'me': me and {k: me[k] for k in ('name', 'admin')}}
+            out = {'server': self.server, 'first': self.server and self.empty(), 'me': me and {k: me[k] for k in ('name', 'admin')},
+                   'invite_only': self.invite_only()}
             if me:
                 out['id'], out['pic'] = self.participant(me), bool(self.picture(self.participant(me), True))
                 out['keys'] = self.keys(me['id'])
@@ -383,7 +397,7 @@ class Accounts:
             b = await req.json()
             name, pw = str(b.get('name') or ''), b.get('password')
             try:
-                w = self.wait('s:' + addr(req))
+                w = self.wait('s:' + addr(req), 'c:' + addr(req))
                 if w > 0:
                     raise Refused('Too many tries. Wait %d seconds.' % (int(w) + 1))
                 try:
@@ -392,6 +406,7 @@ class Accounts:
                 except BadInvite:
                     self.failed('s:' + addr(req))
                     raise
+                self.failed('c:' + addr(req))                    # (accounts from one address: five, then a growing wait)
                 token, _ = self.sign_in(name, pw, addr(req), req.headers.get('User-Agent', ''), right=True)
             except Refused as e:
                 return no(e, 403)
@@ -421,6 +436,13 @@ class Accounts:
                 return web.json_response({'ok': True, 'code': self.invite(req['person']['id'])})
             except Refused as e:
                 return no(e, 403)
+
+        async def join_mode(req):
+            try:
+                self.set_invite_only(req['person']['id'], bool((await req.json()).get('invite_only')))
+            except Refused as e:
+                return no(e, 403)
+            return web.json_response({'ok': True})
 
         async def person_off(req):
             b = await req.json()
@@ -472,6 +494,6 @@ class Accounts:
         return [web.get('/login', login_page), web.get('/logo.svg', logo), web.get('/api/up', up), web.get('/account', account_page), web.get('/api/auth/state', state),
                 web.post('/api/auth/login', server_only(login)), web.post('/api/auth/signup', server_only(signup)),
                 web.post('/api/auth/logout', signed(logout)), web.post('/api/auth/password', signed(password)),
-                web.post('/api/auth/invite', signed(invite)), web.post('/api/auth/person', signed(person_off)),
+                web.post('/api/auth/invite', signed(invite)), web.post('/api/auth/person', signed(person_off)), web.post('/api/auth/join', signed(join_mode)),
                 web.post('/api/auth/picture', signed(picture)), web.post('/api/auth/picture/remove', signed(picture_remove)),
                 web.post('/api/auth/key', signed(key_new)), web.post('/api/auth/key/revoke', signed(key_revoke))]

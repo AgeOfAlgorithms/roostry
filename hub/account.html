@@ -58,7 +58,7 @@
   </div>
   <div class="err" id="err" role="alert"></div>
   <div class="row"><button class="go" id="go">Sign in</button><span class="grow"></span>
-    <button type="button" class="link" id="swap">I have an invitation code</button></div>
+    <button type="button" class="link" id="swap"></button></div>
 </form>
 
 <div id="account" hidden>
@@ -87,7 +87,9 @@
   <div class="card" id="admin" hidden>
     <h2>People</h2>
     <table id="people"></table>
-    <div class="row"><button type="button" id="inv-new">Make an invitation code</button><span class="note" id="inv-open"></span></div>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--fg);font-size:14px;margin-top:16px"><input type="checkbox" id="inv-only" style="width:auto"> People need an invitation code to join</label>
+    <div class="note" id="join-note"></div>
+    <div class="row" id="inv-row2"><button type="button" id="inv-new">Make an invitation code</button><span class="note" id="inv-open"></span></div>
     <div id="inv-shown" hidden><code class="secret" id="inv-val"></code><div class="note">Give it to one person. It works once, for a week.</div></div>
   </div>
   <form class="card" id="pwform">
@@ -110,13 +112,14 @@ let mode = 'in', st = null;                                   // in: sign in; ne
 
 function showMode() {
   const fresh = mode !== 'in';
-  $('new-only').hidden = !fresh; $('inv-row').hidden = mode === 'first'; $('swap').hidden = mode === 'first';
+  $('new-only').hidden = !fresh; $('inv-row').hidden = mode === 'first' || !st.invite_only; $('swap').hidden = mode === 'first';
   $('pw').autocomplete = fresh ? 'new-password' : 'current-password';
   $('si-title').textContent = mode === 'first' ? 'Set up this Roostry' : fresh ? 'Create your account' : 'Sign in';
   $('si-sub').textContent = mode === 'first' ? 'Nobody has an account here yet. The first one is the admin, who invites the others.'
-    : fresh ? 'An admin of this Roostry gave you a code. It works once.' : 'This Roostry is shared. Sign in to see your rooms and agents.';
+    : fresh ? (st.invite_only ? 'An admin of this Roostry gave you a code. It works once.' : 'Choose a name and a password. You start in #general; people invite you into other rooms.')
+    : 'This Roostry is shared. Sign in to see your rooms and agents.';
   $('go').textContent = fresh ? 'Create account' : 'Sign in';
-  $('swap').textContent = fresh ? 'I have an account' : 'I have an invitation code';
+  $('swap').textContent = fresh ? 'I have an account' : st.invite_only ? 'I have an invitation code' : 'Create an account';
   $('err').textContent = '';
 }
 $('swap').onclick = () => { mode = mode === 'in' ? 'new' : 'in'; showMode(); };
@@ -150,6 +153,8 @@ function account() {
         await post('/api/auth/person', {id: p.id, off: !p.off}); load(); }})];
       return el('tr', {}, el('td', {}, p.name, ...tags), el('td', {className: 'note'}, 'since ' + day(p.created)), el('td', {className: 'r'}, ...act));
     }));
+    $('inv-only').checked = st.invite_only; $('inv-row2').hidden = !st.invite_only; if (!st.invite_only) $('inv-shown').hidden = true;
+    $('join-note').textContent = st.invite_only ? 'Only people you give a code can make an account.' : 'Anyone who can reach this Roostry can make an account. They start in #general and see nothing of your PC.';
     $('inv-open').textContent = st.invites ? st.invites + ' unused code' + (st.invites > 1 ? 's' : '') + ' out' : '';
   }
 }
@@ -173,6 +178,7 @@ $('knew').onclick = async () => {
   const r = await post('/api/auth/key', {label: $('klabel').value.trim()});
   if (r.ok) { $('kval').textContent = r.key; $('kshown').hidden = false; $('klabel').value = ''; load(); }
 };
+$('inv-only').onchange = async () => { await post('/api/auth/join', {invite_only: $('inv-only').checked}); load(); };
 $('inv-new').onclick = async () => {
   const r = await post('/api/auth/invite');
   if (r.ok) { $('inv-val').textContent = r.code; $('inv-shown').hidden = false; load(); }
