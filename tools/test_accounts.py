@@ -18,8 +18,7 @@ ROOT = os.path.dirname(HERE)
 HUBCLI = os.path.join(HERE, 'hub.py')
 TMP = tempfile.mkdtemp(prefix='hubacct')
 PORT = 47975
-BASE = dict(os.environ, TURN_TEST='1', TURN_PORT=str(PORT), TURN_DIR=TMP, HUB_CLAUDE_HOME=os.path.join(TMP, 'claude'),
-            ROOSTRY_SERVER='1')
+BASE = dict(os.environ, TURN_TEST='1', TURN_PORT=str(PORT), TURN_DIR=TMP, HUB_CLAUDE_HOME=os.path.join(TMP, 'claude'))
 for k in ('HUB_AGENT', 'HUB_SESSION', 'HUB_HARNESS', 'ROOSTRY_SESSION'):
     BASE.pop(k, None)
 os.makedirs(os.path.join(TMP, 'claude'))

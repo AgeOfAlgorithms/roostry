@@ -1031,6 +1031,8 @@ class Chat:
             if not err and msg.get('about') is not None:
                 err = self.describe(me, msg['about'])
             await reply({'error': err} if err else {'ok': True, 'name': self.handle(me), 'about': self.about(me)})
+        elif op == 'chat.usage':                               # (each harness's plan limits, for `hub usage`)
+            await reply({'usage': await self.waker.usage(0 if msg.get('fresh') else 300, None)})
         elif op == 'chat.who':
             await reply({'me': self.handle(me), 'agents': self.agents()})
         elif op == 'chat.new':

@@ -812,7 +812,7 @@ async def serve():
 def http_up():
     import urllib.request
     try:
-        urllib.request.urlopen('http://127.0.0.1:%d/api/state' % HTTP, timeout=1).read()
+        urllib.request.urlopen('http://127.0.0.1:%d/api/up' % HTTP, timeout=1).read()
         return True
     except OSError:
         return False

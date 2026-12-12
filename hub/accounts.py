@@ -1,7 +1,7 @@
-"""accounts.py - people, sign-in and device keys, for Roostry in Server mode.
+"""accounts.py - people, sign-in and device keys.
 
-Local mode (the default) has one person, "the user", and nothing to sign in to: this module then does nothing.
-Server mode (ROOSTRY_SERVER=1, or --server) is for a hub that several people reach:
+Roostry is always a server: used from its own PC by one person it is what it always was, plus a sign-in; other people
+reach the same hub with their own accounts.
 
   people       a name and a password. Only a salted scrypt hash of the password is kept. The first account is the
                admin, and can only be made from the hub's own PC. Later accounts need an invitation code from an admin.
@@ -18,7 +18,6 @@ import hmac
 import os
 import re
 import secrets
-import sys
 import time
 
 from aiohttp import web
@@ -30,14 +29,8 @@ N, R, P = 2 ** 15, 8, 1              # scrypt cost (about 0.1 s and 32 MB a try)
 NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.\-]{1,31}$')
 RESERVED = {'user', 'system', 'hub', 'orchestrator', 'admin', 'everyone', 'here', 'all'}
 MIN_PW, MAX_PW = 10, 256
-OPEN = ('/login', '/favicon.ico', '/logo.svg', '/api/auth/state', '/api/auth/login', '/api/auth/signup')   # (no session needed)
+OPEN = ('/login', '/favicon.ico', '/logo.svg', '/api/up', '/api/auth/state', '/api/auth/login', '/api/auth/signup')   # (no session needed)
 LOCAL = ('127.0.0.1', '::1')
-
-
-def on(argv=None, env=None):
-    """is this hub in Server mode"""
-    argv, env = (argv if argv is not None else sys.argv), (env if env is not None else os.environ)
-    return '--server' in argv or env.get('ROOSTRY_SERVER') == '1'
 
 
 def digest(token):
@@ -68,8 +61,8 @@ class BadInvite(Refused):
 
 
 class Accounts:
-    def __init__(self, db, server=None, cost=N):
-        self.db, self.server, self.cost = db, on() if server is None else server, cost
+    def __init__(self, db, server=True, cost=N):
+        self.db, self.server, self.cost = db, server, cost
         self.fails = {}                       # name or address -> (failures in a row, no more tries until)
         self.dummy = hash_password(secrets.token_hex(8), n=cost)   # (checked when the name is unknown: same time taken)
         db.executescript('''
@@ -393,10 +386,13 @@ class Accounts:
                 return await f(req)
             return g
 
+        async def up(_):                                  # (is a hub here: asked by commands before anyone signs in)
+            return web.json_response({'ok': True, 'roostry': True})
+
         async def logo(_):
             return web.FileResponse(os.path.join(os.path.dirname(page), 'logo.svg'))
 
-        return [web.get('/login', login_page), web.get('/logo.svg', logo), web.get('/account', account_page), web.get('/api/auth/state', state),
+        return [web.get('/login', login_page), web.get('/logo.svg', logo), web.get('/api/up', up), web.get('/account', account_page), web.get('/api/auth/state', state),
                 web.post('/api/auth/login', server_only(login)), web.post('/api/auth/signup', server_only(signup)),
                 web.post('/api/auth/logout', signed(logout)), web.post('/api/auth/password', signed(password)),
                 web.post('/api/auth/invite', signed(invite)), web.post('/api/auth/person', signed(person_off)),

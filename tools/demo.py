@@ -55,10 +55,16 @@ def hub(who, *a, stdin=None, gemini=False):
     return r.stdout + r.stderr
 
 
+COOKIE = {}
+
+
 def http(path, body=None):
     req = urllib.request.Request('http://127.0.0.1:%d%s' % (PORT + 1, path), data=json.dumps(body).encode() if body else None,
-                                 headers={'Content-Type': 'application/json', 'X-Hub': '1'})
-    return json.loads(urllib.request.urlopen(req, timeout=10).read())
+                                 headers=dict({'Content-Type': 'application/json', 'X-Hub': '1'}, **COOKIE))
+    with urllib.request.urlopen(req, timeout=10) as r:
+        if 'Set-Cookie' in r.headers:                              # (signing up: the demo's person from here on)
+            COOKIE['Cookie'] = r.headers['Set-Cookie'].split(';')[0]
+        return json.loads(r.read())
 
 
 def say(who, room, text, gemini=False):
@@ -74,10 +80,12 @@ def main():
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
     for _ in range(60):
         try:
-            http('/api/state')
+            http('/api/up')
             break
         except OSError:
             time.sleep(0.25)
+
+    http('/api/auth/signup', {'name': 'demo', 'password': 'a demo password 1'})   # (the demo's person: the first account)
 
     for k, (sid, folder, name, about) in S.items():
         if name:

@@ -64,7 +64,7 @@ def main():
     for _ in range(40):
         time.sleep(0.5)
         try:
-            urllib.request.urlopen('http://127.0.0.1:%d/api/state' % port, timeout=1).read()
+            urllib.request.urlopen('http://127.0.0.1:%d/api/up' % port, timeout=1).read()
             print('restart_hub: the hub is back')
             return 0
         except OSError:

@@ -334,12 +334,7 @@ def main():
     elif c == 'listen':
         return listen(float(a[a.index('--minutes') + 1]) if '--minutes' in a else 10080.0, rewake='--rewake' in a)
     elif c == 'usage':
-        import urllib.request
-        try:
-            got = json.loads(urllib.request.urlopen('http://127.0.0.1:%d/api/usage%s' % (turn.PORT + 1, '?fresh=1' if '--fresh'
-                                                                                          in a else ''), timeout=60).read())
-        except OSError as e:
-            sys.exit('hub: no answer from the hub (%s)' % e)
+        got = call({'op': 'chat.usage', 'fresh': '--fresh' in a}, timeout=60)
         for u in got['usage']:
             if not u['ok']:
                 print('%-16s not available: %s' % (u['name'], u.get('error') or '?'))

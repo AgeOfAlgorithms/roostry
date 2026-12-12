@@ -66,10 +66,21 @@ def hub(agent, *args, stdin=None):
     return r.stdout + r.stderr
 
 
+COOKIE = {}                            # (the test's person, signed in once the hub is up: see sign_in)
+
+
+def sign_in():
+    """the hub's first account (the admin), made from this PC; every request of the test is that person's"""
+    req = urllib.request.Request('http://127.0.0.1:%d/api/auth/signup' % (PORT + 1), headers={'Content-Type': 'application/json', 'X-Hub': '1'},
+                                 data=json.dumps({'name': 'tester', 'password': 'a test password 1'}).encode())
+    with urllib.request.urlopen(req, timeout=10) as r:
+        COOKIE['Cookie'] = r.headers['Set-Cookie'].split(';')[0]
+
+
 def http(path, body=None, headers=None):
     req = urllib.request.Request('http://127.0.0.1:%d%s' % (PORT + 1, path),
                                  data=json.dumps(body).encode() if body is not None else None,
-                                 headers=dict({'Content-Type': 'application/json'}, **(headers or {})))
+                                 headers=dict({'Content-Type': 'application/json'}, **COOKIE, **(headers or {})))
     try:
         with urllib.request.urlopen(req, timeout=5) as r:
             return r.status, r.read()
@@ -96,6 +107,7 @@ json.dump({'harness': 'openprobe', 'kind': 'push', 'can': ['wake_closed'], 'run'
 open(os.path.join(TMP, 'adapters', 'openprobe', 'adapter.py'), 'w').write(
     "import json, sys; sys.stdin.read(); print(json.dumps({'ok': True, 'mode': 'open_session'}))")
 subprocess.run([PY, HUBCLI, 'who'], env=dict(BASE, **STARTER), capture_output=True, timeout=60)
+sign_in()
 out = hub(A, 'who')
 check('who names the caller', 'you are @aaaaaaaa' in out, out)
 hub(B, 'who'); hub(C, 'who')
@@ -789,7 +801,7 @@ gid2 = next(r['id'] for r in json.loads(http('/api/chat')[1])['rooms'] if r['nam
 st, body = http('/api/chat/room', {'room': gid2, 'name': 'lobby'}, {'X-Hub': '1'})
 check('#general keeps its name', not json.loads(body)['ok'], body)
 req = urllib.request.Request('http://127.0.0.1:%d/api/upload?name=%s' % (PORT + 1, urllib.request.quote('shot one.png')),
-                             data=b'\x89PNG\r\n\x1a\nfake', headers={'X-Hub': '1'})
+                             data=b'\x89PNG\r\n\x1a\nfake', headers=dict(COOKIE, **{'X-Hub': '1'}))
 up = json.loads(urllib.request.urlopen(req, timeout=10).read())
 check('a pasted image is saved in the hub\'s data folder', up['ok'] and os.path.isfile(up['path']) and 'uploads' in up['path'], up)
 st, body = http('/file?path=' + urllib.request.quote(up['path']))
