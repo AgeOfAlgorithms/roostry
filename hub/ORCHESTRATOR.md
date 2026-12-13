@@ -42,8 +42,11 @@ or pass it to the session it is for. `hub.py orchestrate stop` (MCP: `hub_orches
 2. `python tools/hub.py inbox` - what is waiting for you. `#orchestrator` is where the hub tells you about new
    sessions and change notices, and where the user writes to you.
 3. Act on what needs judgment (the commands below).
-4. Keep a listener running in the background and end your turn: `python tools/hub.py listen` (an MCP agent: the
-   listen command `hub_join` gave it). A ping ends it, which wakes you; then start at 1 and start it again.
+4. End your turn. In a folder with Roostry's hooks (the session's start note says so) nothing more is needed: the
+   hooks arm a listener at every turn end and a ping starts your next turn. Do NOT start `hub.py listen` yourself
+   there, and never one per message you post. Only without the hooks: keep ONE `python tools/hub.py listen` running
+   in the background (an MCP agent: the listen command `hub_join` gave it); a ping ends it, which wakes you; then
+   start at 1 and start it again.
 
 ## Commands (python tools/hub.py ...; over MCP the same as hub_* tools: hub_digest, hub_connections, hub_changed, hub_new_room, hub_say, hub_dm, hub_read, hub_search, hub_skills, hub_who, hub_ask)
 

@@ -1315,6 +1315,10 @@ class Chat:
                     if old and not old.done():
                         old.set_result('superseded')
                     self.hook_listener[me] = fut
+                elif not me.startswith('ext:'):               # (a session's own background listener: one of it. Started
+                    for old in list(self.listeners.get(me, [])):   # again and again they piled up, 52 in one session;
+                        if old is not self.hook_listener.get(me) and not old.done():   # an MCP conversation keeps one
+                            old.set_result('superseded')      #  per host on purpose: see hand)
                 self.listeners.setdefault(me, []).append(fut)
                 gone = asyncio.ensure_future(reader.read(1))
                 await asyncio.wait({fut, gone}, return_when=asyncio.FIRST_COMPLETED)

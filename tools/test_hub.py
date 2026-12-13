@@ -132,6 +132,36 @@ except subprocess.TimeoutExpired:
 check('the listener wakes with the message', 'door API' in got and 'mention in #general' in got, got)
 check('a delivered ping is not delivered twice', 'no unread pings' in hub(B, 'inbox'))
 
+# a session has one listener of its own, and it ends with the session (they piled up: 52 in one session, 2026-12-13)
+ZED = B                                # (an agent the hub knows already: a new one would change later checks)
+lis_a = subprocess.Popen([PY, HUBCLI, 'listen', '--minutes', '1'], env=dict(BASE, CLAUDE_CODE_SESSION_ID=ZED),
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+time.sleep(1.5)
+lis_b = subprocess.Popen([PY, HUBCLI, 'listen', '--minutes', '1'], env=dict(BASE, CLAUDE_CODE_SESSION_ID=ZED),
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+try:
+    first = lis_a.wait(timeout=10)
+except subprocess.TimeoutExpired:
+    first = 'still running'
+said = lis_a.stdout.read() if first == 0 else ''
+check('a second listener of the same session ends the first, which says so and asks for no new one',
+      first == 0 and 'took over' in said and 'do not start another' in said and 'mention' not in said, (first, said))
+check('... and the newest one stays', lis_b.poll() is None)
+lis_b.kill()
+os.makedirs(os.path.join(TMP, 'cchome', 'sessions'), exist_ok=True)
+dummy = subprocess.Popen([PY, '-c', 'import time; time.sleep(120)'])          # (stands in for the session's own process)
+json.dump({'sessionId': B, 'pid': dummy.pid}, open(os.path.join(TMP, 'cchome', 'sessions', 'x.json'), 'w'))
+lis_c = subprocess.Popen([PY, HUBCLI, 'listen', '--minutes', '1'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         env=dict(BASE, CLAUDE_CODE_SESSION_ID=B, CLAUDE_CONFIG_DIR=os.path.join(TMP, 'cchome')))
+time.sleep(1.5)
+alive = lis_c.poll() is None
+dummy.kill()
+try:
+    gone = lis_c.wait(timeout=12)
+except subprocess.TimeoutExpired:
+    gone = 'still running'; lis_c.kill()
+check('a session\'s listener ends when the session\'s process ends', alive and gone == 0, (alive, gone))
+
 # pings wait for an agent that is not listening
 hub(A, 'say', 'general', '@cccccccc one for later')
 out = hub(C, 'inbox')
@@ -276,6 +306,7 @@ code, out = hook(B, 'start')
 ctx = json.loads(out)['hookSpecificOutput']['additionalContext'] if out else ''
 check('SessionStart tells the session its name and to pick a better one', code == 0 and '@bbbbbbbb' in ctx
       and 'hub.py name' in ctx and 'listen' in ctx, out)
+check('SessionStart reminds the session to stop background processes it no longer needs', 'Housekeeping' in ctx, ctx)
 code, out = hook(A, 'start')
 check('a named session is not asked to rename', 'hub.py name' not in out and '@villagers' in out, out)
 hub(A, 'say', 'general', '@bbbbbbbb for the prompt hook')
@@ -892,7 +923,7 @@ check('... and the rewake hook that keeps its sessions wakeable (asyncRewake, at
       len(rw) == 1 and rw[0].get('asyncRewake') is True and rw[0]['timeout'] >= 3600, d['hooks']['Stop'])
 check('... and keeps the file out of git', '.claude/settings.local.json' in open(os.path.join(proj, '.git', 'info', 'exclude')).read())
 r = subprocess.run(d['hooks']['SessionStart'][-1]['hooks'][0]['command'], shell=True, env=BASE, capture_output=True,
-                   text=True, input=json.dumps({'session_id': 'eeeeeeee-test', 'cwd': proj}), timeout=30)
+                   text=True, input=json.dumps({'session_id': B, 'cwd': proj}), timeout=30)
 check('the installed command works from that folder, with an absolute path to the hub\'s command',
       r.returncode == 0 and 'tools/hub.py' in r.stdout and '`python tools/hub.py' not in r.stdout, r.stdout + r.stderr)
 check('... and tells the session it is wakeable by itself (no background listener to keep)',
@@ -1067,17 +1098,17 @@ hub(A, 'schedule', 'delete', str(sch['id']))
 sdb.close()
 
 # one agent with two listeners (an Antigravity conversation loaded in two hosts): a ping ends only the newest
-old_l = subprocess.Popen([PY, HUBCLI, 'listen', '--minutes', '2'], env=dict(BASE, CLAUDE_CODE_SESSION_ID='nnnnnnnn-test'),
-                         stdout=subprocess.PIPE, text=True)
+# (an outside agent, as there: a Claude Code session's own listeners are one at a time, see above)
+TWO = [PY, HUBCLI, 'listen', '--minutes', '2', '--agent', 'gemini', '--session', 'nnnnnnnn-two']
+old_l = subprocess.Popen(TWO, env=BASE, stdout=subprocess.PIPE, text=True)
 time.sleep(2)
-new_l = subprocess.Popen([PY, HUBCLI, 'listen', '--minutes', '2'], env=dict(BASE, CLAUDE_CODE_SESSION_ID='nnnnnnnn-test'),
-                         stdout=subprocess.PIPE, text=True)
+new_l = subprocess.Popen(TWO, env=BASE, stdout=subprocess.PIPE, text=True)
 time.sleep(2)
-hub(A, 'dm', 'nnnnnnnn', 'first ping')
+hub(A, 'dm', 'gemini-nnnnnn', 'first ping')
 time.sleep(3)
 check('two listeners of one agent: a ping ends only the newest', new_l.poll() is not None and old_l.poll() is None,
       (new_l.poll(), old_l.poll()))
-hub(A, 'dm', 'nnnnnnnn', 'second ping')
+hub(A, 'dm', 'gemini-nnnnnn', 'second ping')
 time.sleep(3)
 check('... and the older one takes the next ping', old_l.poll() is not None and 'second ping' in old_l.stdout.read(),
       old_l.poll())

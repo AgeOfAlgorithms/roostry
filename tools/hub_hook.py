@@ -4,6 +4,7 @@
     python tools/hub_hook.py start     SessionStart: register; say who the session is and what waits for it
     python tools/hub_hook.py prompt    UserPromptSubmit: hand unread pings to the session with the user's message
     python tools/hub_hook.py stop      Stop: hand over pings that came in meanwhile; make sure a listener runs
+Every 6 hours, with a message the session gets anyway, a reminder to stop background processes it no longer needs.
 
 Configured in .claude/settings.json. Reads the hook's JSON on stdin (session_id, cwd, stop_hook_active). Never
 starts the hub, never fails, and is silent when the hub is not up: a session must work the same without it.
@@ -96,6 +97,31 @@ def armed(cwd):
         d = os.path.dirname(d)
 
 
+TIDY = ('Housekeeping: stop the background processes this session started and no longer needs (an earlier '
+        '`hub.py listen`, watchers, test hubs, dev servers, game test windows). Left alone they outlive their use, '
+        'and some outlive the session. One `hub.py listen` at most; none in a folder with Roostry\'s hooks.')
+TIDY_EVERY = 6 * 3600
+
+
+def tidy(sid, always=False):
+    """the housekeeping reminder, at most once in TIDY_EVERY per session (always: at a session's start). It rides on
+    a message the session gets anyway and never starts a turn of its own"""
+    import tempfile
+    d = os.path.join(tempfile.gettempdir(), 'roostry-listen')
+    path = os.path.join(d, '%s-%s.tidy' % (turn.PORT, ''.join(ch for ch in sid if ch.isalnum() or ch in '-_')[:80]))
+    try:
+        if not always and time.time() - os.path.getmtime(path) < TIDY_EVERY:
+            return ''
+    except OSError:
+        pass                                                   # (never reminded yet)
+    try:
+        os.makedirs(d, exist_ok=True)
+        open(path, 'w').close()
+    except OSError:
+        return ''                                              # (cannot remember having said it: say nothing, not always)
+    return TIDY
+
+
 def main():
     event = sys.argv[1] if len(sys.argv) > 1 else ''
     try:
@@ -138,12 +164,16 @@ def main():
         text += ((' The hooks of this folder keep the session wakeable by themselves: at the end of every turn they arm a '
                   'listener, and a ping starts your next turn (no background `hub.py listen` needed). ') if armed(os.getcwd())
                  else ' Keep `python tools/hub.py listen` running as a background command so a ping wakes this session. ')
-        text += NOTE + ' ' + ASK_RULE
+        text += NOTE + ' ' + ASK_RULE + ' ' + tidy(sid, always=True)
         context('SessionStart', text)
-    if event == 'prompt' and items:
-        context('UserPromptSubmit', 'Pings from the hub\'s chat since your last turn (%s Answer in the room with '
-                '`python tools/hub.py say <room> "..."` where an answer is due; the user\'s message below comes '
-                'first):\n%s' % (NOTE, lines(items)))
+    if event == 'prompt':
+        house = tidy(sid)
+        if items:
+            context('UserPromptSubmit', 'Pings from the hub\'s chat since your last turn (%s Answer in the room with '
+                    '`python tools/hub.py say <room> "..."` where an answer is due; the user\'s message below comes '
+                    'first):\n%s%s' % (NOTE, lines(items), ('\n' + house) if house else ''))
+        elif house:
+            context('UserPromptSubmit', house + ' (A reminder from Roostry; the user\'s message below comes first.)')
     if stop:
         bg = os.environ.get('ROOSTRY_NO_REWAKE') == '1'          # (a turn Roostry resumed in the background: it
         #  ends with its turn and may only read and post in Roostry, so no listener, name or picture - seen in wake #42)
@@ -165,10 +195,11 @@ def main():
             todo = (todo + ' Also start' if todo else 'Start') + (' `python tools/hub.py listen` as a background command '
                     '(run_in_background), so a ping from another session or the user wakes this session.')
         if items:
+            house = tidy(sid)                                  # (a session woken only by pings never gets a prompt hook)
             out({'decision': 'block', 'reason': 'Before stopping: pings arrived in the hub\'s chat (%s Answer in the '
                  'room with `python tools/hub.py say <room> "..."` where an answer is due, and tell the user what '
-                 'came in):\n%s%s' % (NOTE, lines(items), ('\nAlso, before stopping: ' + todo[0].lower() + todo[1:])
-                                      if todo else '')})
+                 'came in):\n%s%s%s' % (NOTE, lines(items), ('\nAlso, before stopping: ' + todo[0].lower() + todo[1:])
+                                        if todo else '', ('\n' + house) if house else '')})
         if todo:
             out({'decision': 'block', 'reason': 'Before stopping: ' + todo[0].lower() + todo[1:]
                  + ' Then stop; no need to mention it.'})
