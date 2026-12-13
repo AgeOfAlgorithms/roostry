@@ -21,7 +21,7 @@ import asyncio, base64, configparser, csv, ctypes, datetime, glob, hashlib, html
 import socket, sqlite3, subprocess, tempfile, threading, time, urllib.error, urllib.parse, urllib.request  # noqa: E401,F401
 import uuid, webbrowser, xml.etree.ElementTree  # noqa: E401,F401
 
-VERSION = '0.3.4'
+VERSION = '0.4.0'
 FROZEN = getattr(sys, 'frozen', False)
 BASE = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = {'hub': ('tools', 'hub.py'), 'turn': ('tools', 'turn.py'), 'mcp': ('hub', 'mcp_server.py'),
