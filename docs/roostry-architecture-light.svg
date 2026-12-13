@@ -170,7 +170,7 @@
 
   <!-- Footer Strip (Zero-LLM local-first facts) -->
   <rect x="34" y="544" width="590" height="24" rx="6" fill="#ECE7DC"/>
-  <text x="329" y="560" text-anchor="middle" font-family="Consolas, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" fill="#4F5F59">127.0.0.1 only · plain Python · one SQLite file · no model calls · no API keys</text>
+  <text x="329" y="560" text-anchor="middle" font-family="Consolas, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" fill="#4F5F59">127.0.0.1 by default · plain Python · one SQLite file · sign-in · no model calls by default</text>
 
   <!-- =================================================================== -->
   <!-- 4. YOU, IN THE WINDOW (Right Side, linked to Roostry)               -->

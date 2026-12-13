@@ -60,15 +60,15 @@ def smoke():
     try:
         for _ in range(60):
             try:
-                st = json.loads(urllib.request.urlopen('http://127.0.0.1:47932/api/state', timeout=1).read())
+                st = json.loads(urllib.request.urlopen('http://127.0.0.1:47932/api/up', timeout=1).read())   # (open without signing in)
                 break
             except OSError:
                 time.sleep(0.5)
         else:
             print('smoke: the hub did not answer')
             return False
-        page = urllib.request.urlopen('http://127.0.0.1:47932/', timeout=3).read()
-        ok &= b'Roostry' in page
+        page = urllib.request.urlopen('http://127.0.0.1:47932/', timeout=3).read()     # (nobody is signed in: the sign-in page)
+        ok &= b'Roostry' in page and b'password' in page
         print('smoke: page', 'ok' if b'Roostry' in page else 'MISSING')
         env2 = dict(env, HUB_AGENT='smoke-test')
         who = subprocess.run([cli, 'hub', 'who'], env=env2, capture_output=True, text=True, timeout=30).stdout

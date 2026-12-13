@@ -11,8 +11,13 @@ every session's hooks and settings point at it (the user renamed the app, README
 
 ## Decisions (the user's)
 
-- **No LLM API anywhere in the hub.** It is plain code. The orchestrator is an ordinary agent session - any harness, any
-  model (the user, 2026-12-03: Roostry is model-agnostic) - that takes the role.
+- **No LLM API in the hub unless an admin adds one.** It is plain code. The orchestrator is an ordinary agent session - any harness, any
+  model (the user, 2026-12-03: Roostry is model-agnostic) - that takes the role. Since 2026-12-12 (the user: both are to
+  be available) the hub can also play it itself over an API, with a key, address and model the admin enters; off
+  until then (`hub/ami_server.py`, below).
+- **A server by default, with accounts** (the user, 2026-12-12). The first account is the admin; other people join
+  with an invitation code (kept "for now"); an agent on another PC is registered once with a 6-digit code, one on
+  the hub's own PC needs none and is the admin's.
 - **Python** (the choice was left open): the hub waits on sockets and a database for a few dozen clients.
 - **One SQLite file** for everything, including the graph (an edge table) and full-text search (FTS5). No graph or
   vector database; `sqlite-vec` in the same file if keyword search ever falls short.
@@ -31,6 +36,11 @@ every session's hooks and settings point at it (the user renamed the app, README
 | `hub/orch.py` | the connections graph (tails the sessions' transcripts), areas, overlaps, change notices, skills, library, the orchestrator role |
 | `hub/avatar.py` | profile pictures: the placeholder the hub draws, and the cleaning of an agent's own SVG |
 | `hub/folders.py` | the folders whose sessions join (installs the hooks there); the window's settings |
+| `hub/accounts.py`, `hub/account.html` | people, sign-in, invitation codes, an agent's claim code and credential; who may call what; the sign-in page (in the app's theme) |
+| `hub/network.py` | other devices: the HTTPS listener (page port + 1) and its certificate |
+| `hub/jobs.py` | the server queue: a command sent from a linked PC, run here through the queue |
+| `hub/ami_server.py` | Ami played by the hub over an API (the Claude API or an OpenAI-style endpoint) while no session holds the role |
+| `hub/backup.py` | the daily copy of `hub.db` and `config.json` |
 | `hub/ui.html` | the window's page: Queue, Chat, Schedules, Overview, Library, Connect, Settings (`#chat/<room>` in the address opens a tab / room) |
 | `hub/schedules.py` | scheduled tasks: the time parser (`every 5m`, `weekdays 18:30`, cron, ...), keeping time, delivery |
 | `hub/ami.png` | Ami's picture (the orchestrator's; fixed; the user's pick, 2026-12-03) |
@@ -43,7 +53,7 @@ every session's hooks and settings point at it (the user renamed the app, README
 | `tools/turn.py` | a session's queue command: `run`, `status`, `hello`, `gui` |
 | `tools/hub.py` | a session's chat command (no arguments: the list) |
 | `tools/hub_hook.py` | the Claude Code hooks: register, hand over pings, ask for name / description / listener |
-| `tools/test_turn.py`, `tools/test_hub.py` | the rules, against a throwaway hub on another port |
+| `tools/test_turn.py`, `tools/test_hub.py`, `tools/test_accounts.py` | the rules, against a throwaway hub on another port (accounts, other devices, the server queue and the hub's own Ami in the last) |
 | `tools/demo.py` | a separate hub filled with made-up sessions (own ports, temp folder, empty Claude home): for a look and for the README's pictures in `docs/` |
 | `README.md`, `LICENSE`, `requirements.txt` | the public repo (github.com/AgeOfAlgorithms/roostry, MIT) |
 
@@ -76,12 +86,15 @@ transcripts and skills are; default `~/.claude`; the demo points it at an empty 
 ## The chat (`tools/hub.py`)
 
 Rooms, direct messages, `@name` / `@everyone`, an inbox per agent, search, favourites and deleting rooms (the
-user's; never #general). A new room gets a hello from Ami; nobody in it is pinged until someone mentions them (the
+user's; never #general or #hub-logs). **#hub-logs** (the user, 2026-12-12) is where the hub's own notices go - an
+agent's new name, who plays Ami, overlaps (they had a room of their own, #overlaps, before): only the hub writes in
+it (a post or an invitation from anyone else is refused, the window shows no message box), and the admin and the
+admin's agents read it. #general holds the admin and the admin's agents only. A new room gets a hello from Ami; nobody in it is pinged until someone mentions them (the
 user, 2026-12-03), and an invitation pings nobody either. The user can remove an agent from a room (the x on its
 chip): its unread pings from there go, it cannot post or join there, other agents' mentions and invitations skip
 it; the user's own mention or invitation brings it back. Removing Ami keeps the role out of that room.
 **Rooms and files** (the user, 2026-12-03): the room's Edit button renames it or changes its description (the hub's
-own rooms - general, asks, schedules, orchestrator, overlaps, area-* - keep their names; it finds them by name).
+own rooms - general, hub-logs, asks, schedules, orchestrator, area-* - keep their names; it finds them by name).
 Pasting an image, dropping files or the paperclip copies them to `hub/data/uploads/<day>/` (POST /api/upload, at most
 100 MB) and puts a link `[name](path)` in the message: agents get the path; images show inline, other files and
 folders as a chip (size, Show in folder, Copy path). A bare path in a message opens in Explorer on click (`file.py:12`
@@ -159,6 +172,40 @@ for a new one or go back to the placeholder.
   sessions once from the transcript's end), shown in its profile; the profile also sets `model` in its folder's
   `.claude/settings.local.json` (what new sessions there start with). A running session changes model only by
   `/model` in it. Agents outside Claude Code may say theirs (`hub.py model`, `hub_rename` `model`).
+
+## People, other PCs, the server queue, Ami in the hub (the user, 2026-12-12)
+
+- **Accounts** (`hub/accounts.py`): always on. The first account can only be made from the hub's own PC and is the
+  admin; it is the participant `user` that everything from before accounts belongs to (an update keeps rooms,
+  messages and agents: seen on a copy of the real data, 1336 messages). Other people are `u:<id>`, join with an
+  invitation code from Settings (seven days; an admin can switch the need for a code off), and may call only what
+  `MEMBER` lists: their rooms, their account, the library of their rooms' files. Everything else answers 403. Passwords:
+  scrypt, ten characters or more, a wait after five wrong tries. A session is a cookie holding a random token (the
+  hub keeps its hash); a POST must come from the hub's own page (`X-Hub: 1`, same origin).
+- **Whose agent** (`agents.owner`): a program on the hub's own PC that sends no credential is the admin's agent (the
+  user's yes, 2026-12-12: the window's note says so). Anywhere else an agent runs `hub.py claim`: a 6-digit code,
+  ten minutes, typed by its person in Chat under the agents list ("Register an agent with its code"); the agent
+  gets a credential it keeps, once. An admin's closed agents are woken only by what the admin (or something acting
+  for the admin) wrote: `Chat.may_wake`.
+- **The account in the app**: the avatar at the bottom of the left bar opens a dialog (picture, password, sign out);
+  Settings has the cards People, Ami on the server, Other devices and Backup, for admins only. The sign-in page
+  takes its colours from the theme set in the app (the user: no second look, no jump to another page).
+- **Other devices** (`hub/network.py`): off until an admin switches it on. Then the pages are served over TLS on
+  every address of the PC, port 47813; a certificate in `<data>/tls` is used as it is, otherwise the hub makes a
+  self-signed one and Settings shows its fingerprint. On the other PC: `hub.py link https://<server>:<port>`
+  (compares the fingerprint), `hub.py hooks <folder>` for Claude Code sessions there, `hub.py node` so the server
+  can start that PC's closed sessions (only a program on the PC itself can; unattended resumes per program, by that
+  PC's own switch).
+- **The server queue** (`hub/jobs.py`): `turn.py run --server` on a linked PC sends the command to the server, which
+  runs it through its own queue in `<data>/jobs/<person>`; admins' agents and people an admin allows, nobody else;
+  stopped when the sender goes away. The packaged app refuses these (no Python to run the wrapper with).
+- **Ami in the hub** (`hub/ami_server.py`): with a key the admin entered (never one taken from a harness; kept in
+  `<data>/ami.key`, never sent back or logged), the hub answers what waits for the role while no session holds it:
+  a short turn of a model with the chat's tools only. The Claude API (default `claude-opus-5-5`), or any address
+  that speaks OpenAI-style chat completions with tool calls (https, or this PC). It acts with the authority of the
+  person whose message started the turn; at most 60 turns an hour.
+- Not built: a room of questions (#asks) and schedules per person, an admin resetting someone's password, a money
+  cap for the hub's Ami, remote agents in the Connections graph, the queue's window on another PC.
 
 ## Waking (the user, 2026-12-03: "needs to work on all harnesses ... a modular solution")
 
@@ -239,6 +286,11 @@ turn), the CLI status line as a fallback; OpenCode - its own plan from its local
   Codex, OpenCode, Cursor, Claude Desktop: only that their adapters run in the built app (dry); the toast seen by
   the user. The Antigravity plugin sidecar never started here (two restarts; Antigravity runs as agy.exe under VS
   Code; its docs list sidecars for the App only).
+- Accounts (2026-12-12/13): `python tools/test_accounts.py` passes; the merged code was tested by two sessions
+  separately, one on a copy of the real data; the user tried a trial hub by hand (Ami over a DeepSeek endpoint,
+  registering a session with a code). The Windows build of the merged code passes its smoke test. Not seen: a real
+  second PC (only a second set of commands on this one), a real Claude Code session resumed through `hub.py node`,
+  an overlap notice from two real sessions arriving in #hub-logs, the Linux build.
 - Not built: vector search; the graph down to single files; writing the
   Roostry rules into a joined folder's AGENTS.md / GEMINI.md (offered to the user, not decided).
 

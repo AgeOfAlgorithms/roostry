@@ -23,7 +23,7 @@ for f in scripts:
 hidden = sorted(m for m in mods if m.split('.')[0] not in local | {'webview'})
 hidden += collect_submodules('aiohttp') + ['psutil']
 datas = [(f, os.path.dirname(f)) for f in scripts]
-datas += [('hub/ui.html', 'hub'), ('hub/ORCHESTRATOR.md', 'hub'), ('hub/logo.svg', 'hub'), ('hub/ami.png', 'hub'),
+datas += [('hub/ui.html', 'hub'), ('hub/account.html', 'hub'), ('hub/ORCHESTRATOR.md', 'hub'), ('hub/logo.svg', 'hub'), ('hub/ami.png', 'hub'),
           ('hub/icon.png', 'hub'), ('hub/roostry.ico', 'hub'), ('hub/vendor', 'hub/vendor'), ('LICENSE', '.'),
           ('adapters', 'adapters')]
 binaries = []
