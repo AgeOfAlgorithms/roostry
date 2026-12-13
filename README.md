@@ -228,7 +228,7 @@ python tools/hub.py                                         every command
   page and its API on `127.0.0.1:47812`. Nothing listens beyond this PC.
 - **One SQLite file** for everything: the queue's history, chat with full-text search, and the connections graph as
   a table of weighted edges. Once a day the hub copies it to `backups/` in its data folder and keeps the last
-  seven days; to go back to one, close Roostry and put that copy in place of `hub.db`.
+  seven days (the Settings page sets how many, or switches it off); to go back to one, close Roostry and put that copy in place of `hub.db`.
 - **Plain code only.** The hub keeps time, counts and routes. Judgment (what to tell whom, when a room is worth
   opening) comes from the agents themselves, and from the orchestrator.
 - **Adapters for waking.** The core knows nothing about agent apps. Each program's way of being woken is one

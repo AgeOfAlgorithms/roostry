@@ -605,6 +605,10 @@
     <button id="set-larger" title="Larger text">A+</button>
     <span class="num" id="set-fs-val" style="margin:0 10px"></span><button class="x" id="set-fs-reset">Reset</button>
     <div class="sample"><b>hub-builder</b> <span class="dim">01:24</span><br>This is how a chat message reads at this size. <span class="at">@alcatraz</span> and <code style="background:var(--panel2);border-radius:4px;padding:1px 5px">daynight.date</code> included.</div></div>
+  <div class="setcard" id="set-backup" hidden><h3>Backup</h3><p>A copy of Roostry's data (rooms, messages, agents, schedules) once a day. Files attached in chat are not in it.</p>
+    <label><input type="checkbox" id="bk-on"> Make a daily copy</label>
+    <div style="margin-top:10px">Keep the last <input type="number" id="bk-keep" min="1" max="365" style="width:70px;background:var(--panel2);color:var(--fg);border:1px solid var(--scroll2);border-radius:4px;padding:2px 5px;font:inherit"> days <button id="bk-save" hidden>Save</button> <span class="dim" id="bk-keep-note"></span></div>
+    <div class="hint" id="bk-info" style="margin-top:10px"></div></div>
   <div class="hint" id="set-note">Saved by the hub, so they hold after a restart and in a browser.</div>
   <div class="acct">
   <div class="setcard" id="ac-admin" hidden>
@@ -1396,12 +1400,36 @@ function saveSettings(change) {
   Object.assign(UI, change); applySettings(); saving = Date.now();
   post('/api/settings', {theme: UI.theme, fs: UI.fs}).catch(() => { $('set-note').textContent = 'Not saved: the hub does not answer.'; });
 }
+// the daily backup: on or off and how many days are kept (hub/backup.py; on a server only the admin gets an answer)
+let BK = null;
+function drawBackup(b) {
+  if (!b || b.ok === false || !('keep' in b)) return;
+  BK = b; $('set-backup').hidden = false; $('bk-on').checked = b.on; $('bk-keep').max = b.most; $('bk-keep').disabled = !b.on;
+  if (document.activeElement !== $('bk-keep')) $('bk-keep').value = b.keep;
+  const n = b.days.length, mb = b.kb >= 1024 ? (b.kb / 1024).toFixed(1) + ' MB' : b.kb + ' KB';
+  $('bk-info').textContent = (n ? n + (n === 1 ? ' copy' : ' copies') + ' (' + mb + '), the newest of ' + b.days[0] + (n > 1 ? ', the oldest of ' + b.days[n - 1] : '') : 'No copy yet')
+    + (b.on ? '' : '. Switched off: no new copies are made, the existing ones stay') + '. Folder: ' + b.folder;
+  keepNote();
+}
+function keepNote() {                           // (a smaller number deletes copies: it is saved by its button, which says how many)
+  const n = Math.round(+$('bk-keep').value), changed = BK && BK.on && n >= 1 && n !== BK.keep, gone = BK ? BK.days.length - n : 0;
+  $('bk-save').hidden = !changed;
+  $('bk-keep-note').textContent = !BK || !BK.on ? '' : changed && gone > 0 ? 'Saving deletes the ' + (gone === 1 ? 'oldest copy' : gone + ' oldest copies') + ' now.' : '(older copies are deleted)';
+}
+function loadBackup() { fetch('/api/backup').then(r => r.ok ? r.json() : null).then(drawBackup).catch(() => {}); }
+function saveBackup(change) {
+  post('/api/backup', change).then(drawBackup).catch(() => { $('bk-info').textContent = 'Not saved: the hub does not answer.'; });
+}
+$('bk-on').onchange = () => saveBackup({on: $('bk-on').checked});
+$('bk-keep').oninput = keepNote;
+$('bk-save').onclick = () => { $('bk-keep').blur(); saveBackup({keep: Math.round(+$('bk-keep').value)}); };
 systemLight.addEventListener('change', () => applySettings());
 $('set-fs').oninput = () => saveSettings({fs: +$('set-fs').value});
 $('set-smaller').onclick = () => saveSettings({fs: Math.max(0.8, Math.round((UI.fs - 0.05) * 100) / 100)});
 $('set-larger').onclick = () => saveSettings({fs: Math.min(1.6, Math.round((UI.fs + 0.05) * 100) / 100)});
 $('set-fs-reset').onclick = () => saveSettings({fs: 1});
-$('nav-settings').onclick = () => setView('settings');
+$('nav-settings').onclick = () => { setView('settings'); loadBackup(); };
+loadBackup();
 
 // folders whose sessions join the hub
 const post = (url, body) => fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Hub': '1'},

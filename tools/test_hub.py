@@ -290,6 +290,11 @@ bgout = subprocess.run([PY, HOOK, 'stop'], env=dict(BASE, HUB_HOOK_TEST='1', ROO
 check('... but not in a turn Roostry resumed in the background (it ends with the turn)', 'listen' not in bgout, bgout)
 code, out = hook(B, 'stop', {'stop_hook_active': True})
 check('... but never twice in a row', out == '', out)
+hub(A, 'say', 'general', '@bbbbbbbb at the very end of a turn')
+code, out = hook(B, 'stop', {'stop_hook_active': True})
+code2, out2 = hook(B, 'prompt')
+check('a ping that arrives while the Stop hook stays silent is not marked read: the next turn gets it',
+      out == '' and 'at the very end of a turn' in out2, out + out2)
 code, out = hook(B, 'stop')
 check('Stop also asks an unnamed session for its official name and a description', 'official name' in out
       and 'short description' in out, out)
@@ -1131,6 +1136,28 @@ check('seven days of copies are kept, the oldest go', len(left) == 7 and 'hub-20
 msgs = sqlite3.connect(os.path.join(TMP, 'backups', 'hub-2026-01-09.db')).execute('SELECT COUNT(*) FROM messages').fetchone()[0]
 check('... and a new copy holds what was written since', msgs > 50 and not bk.due(), msgs)
 _Hub.db.close()
+# ... and the Settings page sets how many days are kept, and switches it off and on
+def bset(body=None, hdr={'X-Hub': '1'}):
+    st, raw = http('/api/backup', body, hdr if body is not None else None)
+    return st, json.loads(raw)
+
+
+st, b = bset()
+check('the page reads the backup settings: on, seven days, the days there is a copy of',
+      b['on'] is True and b['keep'] == 7 and len(b['days']) == 7 and b['days'][0] >= '2026-01-09', b)
+st, _ = bset({'keep': 3}, {})
+check('... a plain web page cannot change them', st == 403 and bset()[1]['keep'] == 7, st)
+st, b = bset({'keep': 3})
+check('fewer days kept: the older copies go at once, and config.json holds the number',
+      b['keep'] == 3 and len(b['days']) == 3 and json.load(open(os.path.join(TMP, 'config.json')))['backup_keep'] == 3, b)
+st, b = bset({'on': False})
+check('switched off: the copies stay, none is due', b['on'] is False and len(b['days']) == 3 and not bk.due(), b)
+os.remove(today)
+st, b = bset({'on': True, 'keep': 9999})
+check("switched on again: today's copy is made at once; the days kept have a ceiling",
+      b['on'] is True and os.path.isfile(today) and b['keep'] == 365, b)
+st, b = bset({'keep': 'many'})
+check('... and a number that is none is refused, nothing changed', st == 400 and bset()[1]['keep'] == 365, st)
 
 print('\n%s' % ('ALL OK' if not fails else 'FAILED: ' + ', '.join(fails)))
 sys.exit(1 if fails else 0)

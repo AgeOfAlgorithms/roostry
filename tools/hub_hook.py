@@ -109,7 +109,12 @@ def main():
     if data.get('cwd') and os.path.isdir(data['cwd']):
         os.chdir(data['cwd'])
     agent, label = turn.identity()
-    st = turn.ask({'op': 'chat.state', 'agent': agent, 'label': label, 'take': event in ('prompt', 'stop'),
+    # (a Stop hook speaks once per turn end: not when the session already goes on because of it, and not in a session
+    #  nobody sits at. Pings are taken - marked read - only when this run hands them over; else they wait, unread,
+    #  for the listener or the next turn. Taken and not shown, a ping that came in at a turn's very end was lost)
+    stop = event == 'stop' and not data.get('stop_hook_active') and (
+        interactive(sid) or bool(os.environ.get('HUB_HOOK_TEST')))
+    st = turn.ask({'op': 'chat.state', 'agent': agent, 'label': label, 'take': event == 'prompt' or stop,
                    'stop': event == 'stop' and not data.get('stop_hook_active')},
                   timeout=1.5)
     if st and 'hub.py claim' in str(st.get('error') or '') and event == 'start':   # (not registered with a person yet)
@@ -139,7 +144,7 @@ def main():
         context('UserPromptSubmit', 'Pings from the hub\'s chat since your last turn (%s Answer in the room with '
                 '`python tools/hub.py say <room> "..."` where an answer is due; the user\'s message below comes '
                 'first):\n%s' % (NOTE, lines(items)))
-    if event == 'stop' and not data.get('stop_hook_active') and (interactive(sid) or os.environ.get('HUB_HOOK_TEST')):
+    if stop:
         bg = os.environ.get('ROOSTRY_NO_REWAKE') == '1'          # (a turn Roostry resumed in the background: it
         #  ends with its turn and may only read and post in Roostry, so no listener, name or picture - seen in wake #42)
         todo = '' if bg else missing(st, '').strip()               # (by now it knows what it works on)
