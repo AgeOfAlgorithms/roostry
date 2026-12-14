@@ -13,6 +13,11 @@
     "{dir}/adapter.py",
     "listen"
   ],
+  "working": [
+    "{python}",
+    "{dir}/adapter.py",
+    "working"
+  ],
   "seen": "Through Roostry (2026-12-04 02:43): a direct message to an idle Antigravity conversation with no listener made wake #3 (dm, wake_closed, answered in 3.3 s) and the conversation answered in the hub by itself. The bridge ran as a background command in an Antigravity conversation; it lasts only while that command runs. By hand first (2026-12-03, gemini-wake-research): agentapi send-message woke an open idle conversation, a closed one, and a closed one after an Antigravity restart. Not working on this PC: the plugin sidecar. It never started, after two Antigravity restarts with the plugin installed and enabled; why is not known (Antigravity's docs list sidecars for the Antigravity App only; the user's Antigravity window shows Plugins but no Automations tab, and all its processes are agy.exe).",
   "docs": "https://antigravity.google/docs/sidecars.md (plugin sidecars, config.json sidecars.<id>.enabled, agentapi send-message; 'Available on: Antigravity App'), https://antigravity.google/docs/plugins.md",
   "usage": [

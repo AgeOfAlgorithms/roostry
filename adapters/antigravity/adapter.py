@@ -6,6 +6,7 @@
                                 (dest: ~/.gemini/config/plugins). Changes nothing else: Antigravity's config.json is
                                 the user's to change (the lines to add are printed)
     adapter.py unplugin <dest>  take that plugin folder out again
+    adapter.py working          {"sessions": [ids]} on stdin -> which of these conversations are in a turn right now
     adapter.py usage            the Gemini plan's quota, from what Roostry's status line in the Antigravity CLI last saw
     adapter.py statusline       that status line command (the Antigravity CLI runs it with its state on stdin)
     adapter.py statusline-install | statusline-remove   put it into / take it out of ~/.gemini/antigravity-cli/
@@ -25,6 +26,12 @@ puts in that process's environment; this adapter never looks for it anywhere els
   2. bridge conversation: in any Antigravity conversation, run this as a background command:
          python <this file> listen
      It wakes every other conversation, for as long as that process runs.
+
+working: Antigravity keeps each conversation in a file of its own (~/.gemini/antigravity/conversations/<id>.db, the
+IDE's in ~/.gemini/antigravity-ide/conversations) and writes to it all through a turn: seen 2026-12-13 on a busy
+conversation, a change at least every 30 s, none on idle ones. So a conversation whose file changed in the last
+WORK_SECS counts as in a turn. Only the files' change times are read, never what is in them. It lags: the ring stays
+up to WORK_SECS after a turn ends, and goes out during one step that writes nothing for longer than that.
 
 A wake is one fixed line ("New messages for you in Roostry ...") sent to the conversation: never the message's text.
 The woken conversation runs with its usual permissions. ROOSTRY_ADAPTER_DRY=1: everything but the send.
@@ -166,6 +173,35 @@ def statusline():
             if b.get('remaining_fraction') is not None:
                 shown.append('%s %d%%' % (bucket, round((1 - b['remaining_fraction']) * 100)))
     return ' · '.join(shown)
+
+
+WORK_SECS = 45
+CONV = re.compile(r'[A-Za-z0-9][A-Za-z0-9_\-]{5,80}')
+
+
+def conv_dirs():
+    if os.environ.get('ROOSTRY_AGY_CONVERSATIONS'):                # (the tests: a folder of their own)
+        return os.environ['ROOSTRY_AGY_CONVERSATIONS'].split(os.pathsep)
+    home = os.path.join(os.path.expanduser('~'), '.gemini')
+    return [os.path.join(home, d, 'conversations') for d in ('antigravity', 'antigravity-ide')]
+
+
+def working(req, now=None):
+    """which of these conversations wrote to their own file in the last WORK_SECS (see the top of this file)"""
+    now, out = now or time.time(), []
+    for sid in req.get('sessions') or []:
+        if not isinstance(sid, str) or not CONV.fullmatch(sid):
+            continue
+        last = 0
+        for d in conv_dirs():
+            for ext in ('.db', '.db-wal'):
+                try:
+                    last = max(last, os.path.getmtime(os.path.join(d, sid + ext)))
+                except OSError:
+                    pass
+        if now - last < WORK_SECS:
+            out.append(sid)
+    return {'ok': True, 'working': out}
 
 
 def agy():
@@ -322,6 +358,13 @@ if __name__ == '__main__':
     if a[:1] in (['usage'], ['statusline-install'], ['statusline-remove']):
         res = {'usage': usage, 'statusline-install': statusline_install, 'statusline-remove': statusline_remove}[a[0]]()
         print(json.dumps(res))
+        sys.exit(0)
+    if a[:1] == ['working']:
+        try:
+            req = json.loads(sys.stdin.read() or '{}')
+        except ValueError:
+            req = {}
+        print(json.dumps(working(req if isinstance(req, dict) else {})))
         sys.exit(0)
     if a[:1] == ['listen']:
         spec = json.load(open(os.path.join(HERE, 'adapter.json'), encoding='utf-8'))

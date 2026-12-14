@@ -1121,6 +1121,19 @@ def connect():
     return json.loads(http('/api/connect')[1])
 
 
+# the Antigravity adapter says which conversations are in a turn: the ones whose own file changed in the last seconds
+agc = os.path.join(TMP, 'agy-conv')
+os.makedirs(agc)
+open(os.path.join(agc, 'conv-busy-1.db-wal'), 'w').close()
+open(os.path.join(agc, 'conv-idle-1.db'), 'w').close()
+os.utime(os.path.join(agc, 'conv-idle-1.db'), (time.time() - 600, time.time() - 600))
+r = subprocess.run([PY, os.path.join(ROOT, 'adapters', 'antigravity', 'adapter.py'), 'working'], capture_output=True, text=True,
+                   env=dict(BASE, ROOSTRY_AGY_CONVERSATIONS=agc), timeout=30,
+                   input=json.dumps({'sessions': ['conv-busy-1', 'conv-idle-1', 'conv-none-1', '../conv-busy-1', 7]}))
+check('the Antigravity adapter reports the conversation that is writing, not an idle or unknown one',
+      json.loads(r.stdout or '{}') == {'ok': True, 'working': ['conv-busy-1']}, r.stdout + r.stderr)
+check('... and the hub asks it (adapter.json names the command)', 'working' in json.load(open(os.path.join(
+    ROOT, 'adapters', 'antigravity', 'adapter.json'), encoding='utf-8')))
 ag = next((a for a in connect().get('adapters', []) if a['harness'] == 'antigravity-client'), {})
 check('the Connect data lists the adapters, with the switch off by default and the setup help filled in',
       ag.get('unattended', {}).get('on') is False and '{dir}' not in ' '.join(ag.get('setup', []))
