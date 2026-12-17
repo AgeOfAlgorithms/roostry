@@ -48,11 +48,15 @@ def context(event, text):
 def lines(items):
     res = []
     for i in items:
-        why = {'dm': 'direct message', 'mention': 'mention', 'everyone': '@everyone', 'invite': 'invitation',
+        why = {'dm': 'direct message', 'mention': 'mention', 'reply': 'reply to you', 'everyone': '@everyone', 'invite': 'invitation',
                'notice': 'change notice', 'event': 'for the orchestrator', 'default': 'to the orchestrator (no @)'}.get(i['why'], i['why'])
         who = {'user': 'USER', 'system': 'hub'}.get(i['kind'], i['name'])
-        res.append('[%s in #%s] %s %s: %s' % (why, i['room'], who, time.strftime('%H:%M', time.localtime(i['ts'])),
-                                               i['text']))
+        q, to = i.get('quote'), ''
+        if i.get('reply_to'):                          # (what it answers: the agent may not remember its own message)
+            to = (' (reply to %s [%s]: "%s")' % ({'user': 'USER', 'system': 'hub'}.get(q['kind'], q['name']), q['id'], q['text'])
+                  if q else ' (reply to [%s], deleted since)' % i['reply_to'])
+        res.append('[%s in #%s] %s %s%s%s: %s' % (why, i['room'], who, time.strftime('%H:%M', time.localtime(i['ts'])),
+                                                  (' [%s]' % i['id']) if i.get('id') else '', to, i['text']))
     return '\n'.join(res)
 
 

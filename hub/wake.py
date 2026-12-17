@@ -36,7 +36,7 @@ ACK_SECS = 10.0
 COOLDOWN = 300.0
 WORK_EVERY = 5.0        # (how often adapters with a `working` command are asked which sessions are in a turn)
 WORK_SEEN = 7 * 86400   # (only agents heard from this recently are asked about)
-WAKE_WHY = ('dm', 'mention', 'everyone', 'default', 'schedule')   # (schedule: a scheduled task's run - it
+WAKE_WHY = ('dm', 'mention', 'reply', 'everyone', 'default', 'schedule')   # (schedule: a scheduled task's run - it
 #  never reached an agent that was not listening before, 2026-12-04)
 APP_ID = 'Roostry.Hub'
 PS_APP_ID = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe'

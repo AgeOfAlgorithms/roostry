@@ -39,7 +39,7 @@ PIC_KINDS = ((b'\x89PNG\r\n\x1a\n', 'image/png'), (b'\xff\xd8\xff', 'image/jpeg'
 # What a person who is not an admin may call: their rooms and their own account. Everything else (the queue, folders,
 # settings, schedules, the library, removing agents and rooms) acts on the PC Roostry runs on, which is the admin's.
 MEMBER = {'GET': ('/', '/favicon.ico', '/logo.svg', '/account', '/login', '/api/up', '/api/state', '/api/chat', '/api/avatar',
-                  '/api/chat/search', '/file', '/api/library'),      # (the library: for them, what was attached in their rooms)
+                  '/api/chat/search', '/api/chat/around', '/file', '/api/library'),      # (the library: for them, what was attached in their rooms)
           'POST': ('/api/chat/send', '/api/chat/new', '/api/chat/quick', '/api/chat/fav', '/api/chat/order', '/api/chat/invite',
                    '/api/upload')}
 

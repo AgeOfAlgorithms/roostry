@@ -92,6 +92,10 @@ class Chat:
             self.db.execute('ALTER TABLE members ADD COLUMN fav INT DEFAULT 0')
         except Exception:
             pass
+        try:                                  # (a reply: the message it answers, in the same room)
+            self.db.execute('ALTER TABLE messages ADD COLUMN reply_to INT')
+        except Exception:
+            pass
         for col in ('avatar TEXT', 'avatar_asked REAL', 'model TEXT', 'cwd TEXT', 'harness TEXT', 'owner TEXT', 'remote INT', 'machine TEXT'):      # (its own drawing; when the hooks asked for one)
             try:
                 self.db.execute('ALTER TABLE agents ADD COLUMN ' + col)
@@ -466,14 +470,14 @@ class Chat:
         out, boss = [], self.boss()
         for agent, mid in self.db.execute(
                 "SELECT i.agent, MAX(i.msg) FROM inbox i JOIN messages m ON m.id=i.msg WHERE m.room=? AND m.ts>? AND "
-                "m.kind!='user' AND i.why IN ('mention','dm') GROUP BY i.agent ORDER BY MAX(i.msg)",
+                "m.kind!='user' AND i.why IN ('mention','dm','reply') GROUP BY i.agent ORDER BY MAX(i.msg)",
                 (room_id, time.time() - self.STATUS_KEEP)).fetchall():
             if agent in have or self.is_person(agent) or agent in (BOSS, boss) or not self.working(agent):
                 continue                               # (not the orchestrator: an agent's reply to it does not make it
             #  owe an answer, and it is nearly always at work - dots for 12 h on every DM it got a reply in; Ami, 19:43)
             if self.db.execute('SELECT 1 FROM messages WHERE room=? AND id>? AND author=?', (room_id, mid, agent)).fetchone():
                 continue
-            newest = self.db.execute("SELECT MAX(msg) FROM inbox WHERE agent=? AND why IN ('mention','dm')", (agent,)).fetchone()[0]
+            newest = self.db.execute("SELECT MAX(msg) FROM inbox WHERE agent=? AND why IN ('mention','dm','reply')", (agent,)).fetchone()[0]
             out.append({'name': self.handle(agent), 'state': 'working', 'msg': mid, 'listening': bool(self.listeners.get(agent)),
                         'note': self.working_note(agent)[1], 'also': mid != newest, 'passed': True, 'open': True})
         return out
@@ -974,9 +978,15 @@ class Chat:
                 return True
         return False
 
-    def post(self, author, room_id, text):
-        """-> (message id, handles pinged, handles nobody answers to)"""
+    def post(self, author, room_id, text, reply_to=None):
+        """-> (message id, handles pinged, handles nobody answers to). reply_to: the message this one answers (only
+        one in the same room); its author, when an agent, is pinged as if @mentioned"""
         text = str(text)[:MAX_TEXT]
+        try:
+            orig = self.db.execute('SELECT id, author, kind FROM messages WHERE id=? AND room=?',
+                                   (int(reply_to), room_id)).fetchone() if reply_to else None
+        except (TypeError, ValueError):
+            orig = None
         if author != 'system' and self.locked(room_id):        # (whatever the way in: nobody but the hub writes in its log)
             return None, [], []
         if not self.is_person(author) and author != 'system':
@@ -984,8 +994,8 @@ class Chat:
         kind = 'system' if author == 'system' else ('user' if self.is_person(author) else 'agent')
         shown = BOSS if not self.is_person(author) and author not in ('system', BOSS) and author == self.boss() else author
         name = 'hub' if author == 'system' else self.pname(author) if self.is_person(author) else self.handle(shown)
-        mid = self.db.execute('INSERT INTO messages (room, author, name, kind, text, ts) VALUES (?,?,?,?,?,?)',
-                              (room_id, shown, name, kind, text, time.time())).lastrowid
+        mid = self.db.execute('INSERT INTO messages (room, author, name, kind, text, ts, reply_to) VALUES (?,?,?,?,?,?,?)',
+                              (room_id, shown, name, kind, text, time.time(), orig[0] if orig else None)).lastrowid
         self.db.execute('INSERT INTO msg_fts (rowid, text) VALUES (?,?)', (mid, text))
         if author != 'system':
             self.declared.pop(author, None)            # (its reply ends 'working on it')
@@ -1017,6 +1027,11 @@ class Chat:
                         outside.append(self.handle(a))
                     continue
                 targets[a] = 'mention' if targets.get(a) != 'dm' else 'dm'
+        if orig and orig[2] == 'agent' and author != 'system':   # (a reply to an agent pings it, like an @)
+            a = self.boss() if orig[1] == BOSS else orig[1]
+            vacant = a == BOSS and rkind != 'dm'
+            if a not in (author, shown) and (a in members or vacant) and not self.is_kicked(room_id, a):
+                targets.setdefault(a, 'reply')
         self.outside = outside
         if (self.is_person(author) and rkind != 'dm' and not targets and not outside
                 and not self.is_kicked(room_id, self.boss())):
@@ -1075,15 +1090,29 @@ class Chat:
         return MENTION.sub(swap, text)
 
     def view(self, row):
-        return {'id': row[0], 'room': row[1], 'author': row[2], 'name': self.name_now(row[2], row[4], row[3]),
-                'kind': row[4], 'text': self.text_now(row[5]), 'ts': row[6]}
+        out = {'id': row[0], 'room': row[1], 'author': row[2], 'name': self.name_now(row[2], row[4], row[3]),
+               'kind': row[4], 'text': self.text_now(row[5]), 'ts': row[6]}
+        if len(row) > 7 and row[7]:
+            out['reply_to'], out['quote'] = row[7], self.quote(row[7])
+        return out
+
+    QUOTE = 160
+
+    def quote(self, mid):
+        """the message a reply answers, short: its author and the start of its text (None: deleted since)"""
+        r = self.db.execute('SELECT id, author, name, kind, text FROM messages WHERE id=?', (mid,)).fetchone()
+        if not r:
+            return None
+        t = ' '.join(self.text_now(r[4]).split())
+        return {'id': r[0], 'name': self.name_now(r[1], r[3], r[2]), 'kind': r[3],
+                'text': t if len(t) <= self.QUOTE else t[:self.QUOTE - 1].rstrip() + '\u2026'}
 
     def read(self, agent, room_id, n=30, after=None, mark=True):
         if after is not None:
-            rows = self.db.execute('SELECT id, room, author, name, kind, text, ts FROM messages WHERE room=? AND id>? '
+            rows = self.db.execute('SELECT id, room, author, name, kind, text, ts, reply_to FROM messages WHERE room=? AND id>? '
                                    'ORDER BY id LIMIT ?', (room_id, after, n)).fetchall()
         else:
-            rows = self.db.execute('SELECT id, room, author, name, kind, text, ts FROM messages WHERE room=? '
+            rows = self.db.execute('SELECT id, room, author, name, kind, text, ts, reply_to FROM messages WHERE room=? '
                                    'ORDER BY id DESC LIMIT ?', (room_id, n)).fetchall()[::-1]
         if mark and rows:
             self.db.execute('UPDATE members SET last_read=MAX(last_read, ?) WHERE room=? AND agent=?',
@@ -1095,12 +1124,15 @@ class Chat:
 
     def inbox(self, agent):
         out = []
-        for iid, why, mid, rid, author, name, kind, text, ts, rname, rkind in self.db.execute(
-                'SELECT i.id, i.why, m.id, m.room, m.author, m.name, m.kind, m.text, m.ts, r.name, r.kind FROM inbox i '
+        for iid, why, mid, rid, author, name, kind, text, ts, rname, rkind, rto in self.db.execute(
+                'SELECT i.id, i.why, m.id, m.room, m.author, m.name, m.kind, m.text, m.ts, r.name, r.kind, m.reply_to FROM inbox i '
                 'JOIN messages m ON m.id=i.msg JOIN rooms r ON r.id=m.room WHERE i.agent=? AND i.read IS NULL '
                 'ORDER BY i.id', (agent,)):
-            out.append(self.seen_by(agent, {'inbox': iid, 'why': why, 'room': rname, 'room_kind': rkind, 'id': mid, 'author': author,
-                                            'name': self.name_now(author, kind, name), 'kind': kind, 'text': self.text_now(text), 'ts': ts}))
+            it = {'inbox': iid, 'why': why, 'room': rname, 'room_kind': rkind, 'id': mid, 'author': author,
+                  'name': self.name_now(author, kind, name), 'kind': kind, 'text': self.text_now(text), 'ts': ts}
+            if rto:
+                it['reply_to'], it['quote'] = rto, self.quote(rto)
+            out.append(self.seen_by(agent, it))
         return out
 
     def mark_inbox(self, items):
@@ -1184,8 +1216,11 @@ class Chat:
                     NOT_YOURS, ', '.join(x['name'] for x in self.rooms_for(me) if x['kind'] == 'room'))})
             if self.locked(r['id']):
                 return await reply({'error': LOG_ONLY})
-            mid, pinged, unknown = self.post(me, r['id'], msg.get('text') or '')
+            mid, pinged, unknown = self.post(me, r['id'], msg.get('text') or '', msg.get('reply_to'))
+            lost = bool(msg.get('reply_to') and mid and not self.db.execute('SELECT reply_to FROM messages WHERE id=?',
+                                                                          (mid,)).fetchone()[0])
             await reply({'ok': True, 'id': mid, 'pinged': pinged, 'unknown': unknown, 'outside': self.outside,
+                         'no_reply_to': msg.get('reply_to') if lost else None,
                          'maybe': {u: self.suggest(u) for u in unknown if self.suggest(u)}})
         elif op == 'chat.invite':                              # (only a member invites: else anyone invites itself)
             r = need_room()
@@ -1198,7 +1233,7 @@ class Chat:
                 maybe = self.suggest(str(msg.get('to') or '').lstrip('@'))
                 return await reply({'error': 'nobody answers to "%s"%s' % (msg.get('to'), (
                     '; sessions that work on it: ' + ', '.join('@' + m for m in maybe)) if maybe else '')})
-            mid, pinged, _ = self.post(me, self.dm_room(me, to), msg.get('text') or '')
+            mid, pinged, _ = self.post(me, self.dm_room(me, to), msg.get('text') or '', msg.get('reply_to'))
             await reply({'ok': True, 'id': mid, 'pinged': pinged, 'unknown': []})
         elif op == 'chat.read':
             r = need_room()
@@ -1377,8 +1412,24 @@ class Chat:
                 return web.json_response({'ok': False, 'error': 'no such room'}, status=404)
             if self.locked(int(b['room'])):
                 return web.json_response({'ok': False, 'error': LOG_ONLY}, status=403)
-            mid, pinged, unknown = self.post(who(req), int(b['room']), b['text'])
+            mid, pinged, unknown = self.post(who(req), int(b['room']), b['text'], b.get('reply_to'))
             return web.json_response({'ok': True, 'id': mid, 'pinged': pinged, 'unknown': unknown, 'outside': self.outside})
+
+        async def around(req):
+            """a message and the few before and after it (a reply's original, when the window has not loaded it)"""
+            try:
+                mid = int(req.query.get('id') or 0)
+            except ValueError:
+                mid = 0
+            r = self.db.execute('SELECT room FROM messages WHERE id=?', (mid,)).fetchone()
+            if not r or not self.is_in(who(req), r[0]):        # (a room this person is not in is not there for them)
+                return web.json_response({'ok': False, 'error': 'no such message'}, status=404)
+            cols = 'SELECT id, room, author, name, kind, text, ts, reply_to FROM messages WHERE room=? AND '
+            rows = (self.db.execute(cols + 'id<? ORDER BY id DESC LIMIT 6', (r[0], mid)).fetchall()[::-1]
+                    + self.db.execute(cols + 'id>=? ORDER BY id LIMIT 7', (r[0], mid)).fetchall())
+            name = self.db.execute('SELECT name FROM rooms WHERE id=?', (r[0],)).fetchone()[0]
+            return web.json_response({'ok': True, 'id': mid, 'room': r[0], 'room_name': name,
+                                      'messages': [dict(self.view(x), room_name=name) for x in rows]})
 
         async def new(req):
             if not guard(req):
@@ -1594,7 +1645,7 @@ class Chat:
                                                  'via': r[9]}
                                                 for r in rows]})
 
-        return [web.get('/api/usage', usage), web.get('/api/wakes', wakes), web.get('/api/chat', poll), web.post('/api/chat/send', send), web.post('/api/chat/new', new), web.post('/api/chat/rename', rename), web.post('/api/chat/invite', invite), web.get('/api/avatar', picture), web.post('/api/avatar/ask', picture_ask),
+        return [web.get('/api/usage', usage), web.get('/api/wakes', wakes), web.get('/api/chat', poll), web.post('/api/chat/send', send), web.get('/api/chat/around', around), web.post('/api/chat/new', new), web.post('/api/chat/rename', rename), web.post('/api/chat/invite', invite), web.get('/api/avatar', picture), web.post('/api/avatar/ask', picture_ask),
                 web.post('/api/avatar/reset', picture_reset), web.post('/api/chat/fav', fav), web.post('/api/chat/order', order),
                 web.post('/api/chat/delete', delete), web.post('/api/chat/kick', kick),
                 web.post('/api/chat/agent/delete', agent_delete), web.post('/api/chat/quick', quick),

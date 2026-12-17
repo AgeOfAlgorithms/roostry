@@ -233,6 +233,31 @@ st, body = http('/api/chat/send', {'room': rooms['door-api']['id'], 'text': '@ev
 check('the user posts to a room', st == 200 and len(json.loads(body)['pinged']) >= 3, body)
 out = hub(B, 'inbox')
 check('agents see the user\'s message marked as the user\'s', 'USER' in out and 'from the user' in out, out)
+
+# replies: a message can answer one earlier message of its room; a reply to an agent pings it, like an @
+hub(A, 'say', 'door-api', 'the door opens inward, from the hall side')
+dr = rooms['door-api']['id']
+msgs_ = json.loads(http('/api/chat?room=%d' % dr)[1])['messages']
+orig = msgs_[-1]['id']
+st, body = http('/api/chat/send', {'room': dr, 'text': 'are you sure about that?', 'reply_to': orig}, {'X-Hub': '1'})
+pg = json.loads(body).get('pinged') or []
+check('the user replies to an agent: that agent is pinged, nobody else', st == 200 and len(pg) == 1, body)
+out = hub(A, 'inbox')
+check('... and its ping says it is a reply, with what it answers and the ids',
+      'reply to you' in out and 'the door opens inward' in out and '[%d]' % orig in out and 'are you sure' in out, out)
+mine = json.loads(http('/api/chat?room=%d' % dr)[1])['messages'][-1]
+check('the window gets the reply with the message it answers', mine.get('reply_to') == orig
+      and mine['quote']['text'].startswith('the door opens inward'), mine)
+out = hub(B, 'say', 'door-api', '--reply-to', str(mine['id']), 'yes, I checked it')
+out2 = hub(C, 'read', 'door-api', '-n', '3')
+check('an agent replies with --reply-to; read shows the ids and what a reply answers',
+      'hub: posted' in out and '(reply to USER [%d]' % mine['id'] in out2 and '[%d]' % orig in out2, out + out2)
+out = hub(B, 'say', 'general', '--reply-to', str(orig), 'not from this room')
+check('a reply to a message of another room is posted as a plain message, and says so', 'no message %d in this room' % orig in out, out)
+st, body = http('/api/chat/around?id=%d' % orig)
+ar = json.loads(body)
+check('the window can fetch a message with its neighbours (to go to an original not on screen)',
+      st == 200 and any(m['id'] == orig for m in ar['messages']) and ar['room'] == dr, body[:300])
 st, body = http('/file?path=hub/ORCHESTRATOR.md')
 check('a .md under the allowed folder is served', st == 200 and b'orchestrator' in body, st)
 open(os.path.join(TMP, 'secret.txt'), 'w').write('no')

@@ -5,6 +5,8 @@
                                                       is in: rooms are by invitation)
     python tools/hub.py read <room> [-n 30]           the last messages of a room (marks them read)
     python tools/hub.py say <room> <text ...>         post; "@name" pings that agent, "@everyone" the whole room
+    python tools/hub.py say <room> --reply-to <id> <text ...>   a reply to message <id> (the [id] read and inbox
+                                                      show): it is shown linked to it, and pings its author
     python tools/hub.py dm <name> <text ...>          a direct message (always pings)
     python tools/hub.py inbox [--peek]                my unread pings: mentions, direct messages, invitations
     python tools/hub.py listen [--minutes N]          wait until I am pinged (a week at most), print the pings, exit
@@ -170,9 +172,20 @@ def stamp(ts):
     return time.strftime('%H:%M' if time.strftime('%Y%m%d', t) == time.strftime('%Y%m%d') else '%b %d %H:%M', t)
 
 
+def replying(m):
+    """' (reply to NAME [id]: "its start")' for a reply, else ''"""
+    q = m.get('quote')
+    if not m.get('reply_to'):
+        return ''
+    if not q:
+        return ' (reply to [%s], deleted since)' % m['reply_to']
+    return ' (reply to %s [%s]: "%s")' % ({'user': 'USER', 'system': 'hub'}.get(q['kind'], q['name']), q['id'], q['text'])
+
+
 def show(m, room=None):
     who = {'user': 'USER', 'system': 'hub'}.get(m['kind'], m['name'])
-    head = '[%s] %s %s: ' % (('#' + room) if room else '#' + str(m.get('room_name', '')), who, stamp(m['ts']))
+    head = '[%s] %s %s%s%s: ' % (('#' + room) if room else '#' + str(m.get('room_name', '')), who, stamp(m['ts']),
+                                 (' [%s]' % m['id']) if m.get('id') else '', replying(m))
     print(head + m['text'].replace('\n', '\n    '))
 
 
@@ -193,18 +206,22 @@ def sent(r):
     if r.get('outside'):
         extra += ('; not pinged (not in this room): ' + ', '.join('@' + u for u in r['outside']) +
                   ' - invite them first (python tools/hub.py invite <room> <name>)')
+    if r.get('no_reply_to'):
+        extra += '; no message %s in this room to reply to, so posted as a plain message' % r['no_reply_to']
     print('hub: posted' + extra)
 
 
 def items(found):
     print(NOTE)
     for i in found:
-        why = {'dm': 'direct message', 'mention': 'mention', 'everyone': '@everyone', 'invite': 'invitation',
+        why = {'dm': 'direct message', 'mention': 'mention', 'reply': 'reply to you', 'everyone': '@everyone', 'invite': 'invitation',
                'notice': 'change notice', 'event': 'for the orchestrator', 'default': 'to the orchestrator (no @)'}.get(i['why'], i['why'])
         who = {'user': 'USER', 'system': 'hub'}.get(i['kind'], i['name'])
-        print('[%s in #%s] %s %s: %s' % (why, i['room'], who, stamp(i['ts']), i['text'].replace('\n', '\n    ')))
+        print('[%s in #%s] %s %s%s%s: %s' % (why, i['room'], who, stamp(i['ts']), (' [%s]' % i['id']) if i.get('id') else '', replying(i),
+                                               i['text'].replace('\n', '\n    ')))
     rooms = sorted({i['room'] for i in found})
-    print('reply with: python tools/hub.py say <room> "..."   (rooms above: %s)' % ', '.join(rooms))
+    print('reply with: python tools/hub.py say <room> "..."   (rooms above: %s; to answer one message: '
+          'say <room> --reply-to <id> "...")' % ', '.join(rooms))
 
 
 def pid_alive(pid):
@@ -643,7 +660,13 @@ def main():
         for m in r['messages']:
             show(m, r['room']['name'])
     elif c == 'say' and len(a) >= 3:
-        sent(call({'op': 'chat.say', 'room': a[1], 'text': text_of(a[2:])}))
+        rest, to = a[2:], None
+        if rest[:1] == ['--reply-to'] and len(rest) >= 3:
+            to, rest = rest[1].lstrip('[').rstrip(']'), rest[2:]
+            if not to.isdigit():
+                print('hub: --reply-to takes a message id (the number in [ ] that read and inbox show)')
+                return 1
+        sent(call(dict({'op': 'chat.say', 'room': a[1], 'text': text_of(rest)}, **({'reply_to': int(to)} if to else {}))))
     elif c == 'dm' and len(a) >= 3:
         sent(call({'op': 'chat.dm', 'to': a[1], 'text': text_of(a[2:])}))
     elif c == 'inbox':

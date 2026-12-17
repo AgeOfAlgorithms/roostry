@@ -55,7 +55,9 @@ TOOLS = [
      S({'room': STR, 'n': {'type': 'integer', 'description': 'how many messages, default 30'}}, ['room'])),
     ('hub_say', 'Post a message in a room. "@name" pings that agent, "@everyone" the whole room. A local file path '
                 'or a markdown link to an image or .md file is shown to the user inline.',
-     S({'room': STR, 'text': STR}, ['room', 'text'])),
+     S({'room': STR, 'text': STR, 'reply_to': {'type': 'integer', 'description': 'optional: the id of the message '
+       'this one answers (the number in [ ] that hub_read and hub_inbox show); it pings that message\'s author'}},
+       ['room', 'text'])),
     ('hub_dm', 'Send a direct message to one agent (always pings it).', S({'to': STR, 'text': STR}, ['to', 'text'])),
     ('hub_inbox', 'My unread pings: mentions, direct messages, invitations. Call this at the start of a task and '
                   'whenever the user asks what the other agents said. ' + NOTE,
@@ -154,8 +156,12 @@ def call(extra):
 
 def line(m, room=None):
     who = {'user': 'USER', 'system': 'hub'}.get(m.get('kind'), m.get('name'))
-    return '[#%s] %s %s: %s' % (room or m.get('room_name') or m.get('room'), who,
-                                time.strftime('%b %d %H:%M', time.localtime(m['ts'])), m['text'])
+    q, to = m.get('quote'), ''
+    if m.get('reply_to'):
+        to = (' (reply to %s [%s]: "%s")' % ({'user': 'USER', 'system': 'hub'}.get(q['kind'], q['name']), q['id'], q['text'])
+              if q else ' (reply to [%s], deleted since)' % m['reply_to'])
+    return '[#%s] %s %s [%s]%s: %s' % (room or m.get('room_name') or m.get('room'), who,
+                                       time.strftime('%b %d %H:%M', time.localtime(m['ts'])), m.get('id', '?'), to, m['text'])
 
 
 SHARED = ('\n(note: no session given, so this call counted as the agent @%s that every conversation without one '
@@ -237,7 +243,8 @@ def _run(name, a):
         r = call({'op': 'chat.read', 'room': a['room'], 'n': int(a.get('n') or 30)})
         return '\n'.join(line(m, r['room']['name']) for m in r['messages']) or 'no messages'
     if name in ('hub_say', 'hub_dm'):
-        r = call({'op': 'chat.say', 'room': a['room'], 'text': a['text']} if name == 'hub_say' else
+        r = call(dict({'op': 'chat.say', 'room': a['room'], 'text': a['text']}, **({'reply_to': int(a['reply_to'])}
+                 if str(a.get('reply_to') or '').isdigit() else {})) if name == 'hub_say' else
                  {'op': 'chat.dm', 'to': a['to'], 'text': a['text']})
         return 'posted' + ('; pinged ' + ', '.join(r['pinged']) if r.get('pinged') else '') + (
             '; nobody answers to ' + ', '.join(r['unknown']) if r.get('unknown') else '') + (

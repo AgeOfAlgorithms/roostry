@@ -450,6 +450,19 @@
   .codehead .copy { opacity: 0; transition: opacity .12s; } .code:hover .copy, .copy:focus-visible { opacity: 1; }
   .msgcopy { position: absolute; right: 0; top: 0; opacity: 0; transition: opacity .12s; }
   .msg:hover > .msgcopy { opacity: 1; }
+  .msgreply { position: absolute; right: 58px; top: 0; opacity: 0; transition: opacity .12s; }
+  .msg:hover > .msgreply { opacity: 1; }
+  .quote { display: flex; gap: 6px; align-items: baseline; max-width: 100%; margin: 2px 0 3px; padding: 1px 0 1px 8px;
+           border-left: 2px solid var(--scroll2); color: var(--dim); font-size: calc(12.5px * var(--fs, 1)); cursor: pointer; }
+  .quote:hover { color: var(--fg); border-left-color: var(--acc); }
+  .quote b { font-weight: 650; flex: none; }
+  .quote span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .msg.flash { animation: flash 2.4s ease-out; border-radius: 8px; }
+  @keyframes flash { 0%, 35% { background: color-mix(in srgb, var(--acc) 22%, transparent); } 100% { background: transparent; } }
+  .replybar { display: flex; gap: 8px; align-items: baseline; padding: 6px 16px 0; color: var(--dim); font-size: calc(12.5px * var(--fs, 1)); }
+  .replybar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+  .replybar b { color: var(--fg); font-weight: 650; }
+  .replybar button { flex: none; }
   .hljs-comment, .hljs-quote { color: var(--c-com); font-style: italic; }
   .hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-section, .hljs-doctag, .hljs-name { color: var(--c-key); }
   .hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute, .hljs-meta .hljs-string { color: var(--c-str); }
@@ -540,6 +553,7 @@
     <div class="msgs" id="msgs"></div>
     <div class="askbar" id="askbar" hidden></div>
     <div class="typing" id="typing" hidden></div>
+    <div class="replybar" id="replybar" hidden></div>
     <div class="composer">
       <div class="pop" id="pop" hidden></div>
       <button class="clip" id="clipbtn" title="Attach files (or paste an image, or drop files here)">&#x1F4CE;</button><input type="file" id="filein" multiple hidden>
@@ -1856,6 +1870,13 @@ function renderMsg(m, roomName) {
     if (m.kind === 'agent') { face.classList.add('who'); face.title = 'Show this agent'; face.onclick = () => openAgent(m.author); }
     el.prepend(face);
   } else el.style.marginTop = '3px';
+  el.dataset.id = m.id;
+  if (m.reply_to) {                                  // (a reply: the message it answers, one line; a click goes there)
+    const q = m.quote;
+    el.append(h('div', {class: 'quote', title: q ? 'Go to the message this answers' : '', onclick: q ? () => jumpTo(q.id) : null},
+      h('b', {}, '\u21a9 ' + (q ? (q.kind === 'user' ? (chat.me && q.name === chat.me.name ? 'You' : q.name) : q.kind === 'system' ? 'hub' : q.name) : 'a message')),
+      h('span', {}, q ? q.text : 'deleted since')));
+  }
   el.append(body);
   const q = (chat.asks || []).find(a => a.msg === m.id);
   if (q) el.append(askCard(q));
@@ -1863,6 +1884,9 @@ function renderMsg(m, roomName) {
     const copy = h('button', {class: 'copy msgcopy', title: 'Copy this message (as markdown)'}, 'Copy');
     copy.onclick = () => copyText(m.text, copy);
     el.append(copy);
+    if (!roomName || roomName === roomNow())          // (search results from other rooms: reply from that room)
+      el.append(h('button', {class: 'copy msgreply', title: 'Reply to this message' + (m.kind === 'agent' ? ' (pings ' + m.name + ')' : ''),
+                             onclick: () => replyTo(m)}, 'Reply'));
   }
   [...new Set(files)].forEach(f => { const a = attachment(f); if (a) el.append(a); });
   chat.prev = m;
@@ -1932,8 +1956,10 @@ function sidebar() {
 function header() {
   const r = chat.rooms.find(x => x.id === chat.room);
   if (!r) return;
-  $('rname').textContent = chat.searching ? 'Search results' : (r.kind === 'dm' ? r.name.slice(3).replace('+', ' \u2194 ') : '# ' + r.name);
-  $('rdesc').textContent = chat.searching ? 'Pick a room on the left to go back.' : r.topic;
+  $('rname').textContent = chat.searching === 'earlier' ? 'Earlier in ' + (r.kind === 'dm' ? 'this conversation' : '#' + r.name)
+    : chat.searching ? 'Search results' : (r.kind === 'dm' ? r.name.slice(3).replace('+', ' \u2194 ') : '# ' + r.name);
+  $('rdesc').textContent = chat.searching === 'earlier' ? 'The message a reply answers, with what came around it.'
+    : chat.searching ? 'Pick a room on the left to go back.' : r.topic;
   put('ractions', [chat.searching, r.id, r.fav, r.name], () => chat.searching ? [] : [
     h('button', {class: 'star' + (r.fav ? ' on' : ''), title: r.fav ? 'Remove from favourites' : 'Keep this room at the top of the list',
       onclick: async () => { await post('/api/chat/fav', {room: r.id, fav: !r.fav}); pollChat(); }}, r.fav ? '★ Favourite' : '☆ Favourite'),
@@ -1993,6 +2019,7 @@ function newDM() {
   $('dmdlg').showModal();
 }
 function openRoom(id) {
+  if (chat.reply && chat.reply.room !== id) noReply();          // (a reply belongs to its room)
   chat.room = id; chat.last = 0; chat.prev = null; chat.searching = false; chat.loaded = false; pinBottom = true;
   localStorage.setItem('room', id);
   $('msgs').replaceChildren();
@@ -2151,14 +2178,40 @@ function choose(i) {
   box.selectionStart = box.selectionEnd = before.length;
   pop.hidden = true; box.focus();
 }
+// replying to one message: the bar above the box says which; the reply is shown linked to it and pings its author
+function roomNow() { return (chat.rooms.find(r => r.id === chat.room) || {}).name; }
+function replyTo(m) {
+  chat.reply = {id: m.id, room: chat.room};
+  const who = m.kind === 'user' ? (chat.me && m.author === chat.me.id ? 'yourself' : m.name) : m.kind === 'system' ? 'hub' : m.name;
+  const t = m.text.replace(/\s+/g, ' ').trim();
+  $('replybar').replaceChildren(h('span', {}, 'Replying to ', h('b', {}, who), (m.kind === 'agent' ? ' (it is pinged)' : '') + ': ' + t.slice(0, 200)),
+    h('button', {class: 'x', title: 'Not a reply after all (Esc)', onclick: noReply}, '\u00d7'));
+  $('replybar').hidden = false; box.focus();
+}
+function noReply() { chat.reply = null; $('replybar').hidden = true; }
+async function jumpTo(id) {
+  const el = !chat.searching && $('msgs').querySelector('.msg[data-id="' + id + '"]');
+  const flash = e => { e.classList.remove('flash'); void e.offsetWidth; e.classList.add('flash'); };
+  if (el) { el.scrollIntoView({block: 'center', behavior: 'smooth'}); flash(el); return; }
+  const r = await fetch('/api/chat/around?id=' + id).then(x => x.ok ? x.json() : null).catch(() => null);
+  if (!r) { $('hint').textContent = 'That message is not there any more.'; return; }
+  if (r.room !== chat.room) openRoom(r.room);                // (a search result's reply: its own room)
+  chat.searching = 'earlier'; chat.prev = null; header();    // (not on the page: it and its neighbours, like a search)
+  $('msgs').replaceChildren(h('div', {class: 'hint', style: 'padding:6px 0'},
+    h('a', {href: '#', onclick: e => { e.preventDefault(); openRoom(chat.room); }}, '\u2193 Back to the newest messages')),
+    ...r.messages.map(m => renderMsg(m, r.room_name)));
+  const t = $('msgs').querySelector('.msg[data-id="' + id + '"]');
+  if (t) { t.scrollIntoView({block: 'center'}); flash(t); }
+}
 async function send() {
   const text = box.value.trim();
   if (!text || !chat.room) return;
-  box.value = ''; grow(); pop.hidden = true;
+  const reply_to = chat.reply && chat.reply.room === chat.room ? chat.reply.id : undefined;
+  box.value = ''; grow(); pop.hidden = true; noReply();
   if (chat.searching) openRoom(chat.room);
   try {
     const r = await (await fetch('/api/chat/send', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Hub': '1'},
-                                                    body: JSON.stringify({room: chat.room, text})})).json();
+                                                    body: JSON.stringify({room: chat.room, text, reply_to})})).json();
     const out = r.outside && r.outside.length ? ' Not in this room, so not pinged: ' + r.outside.map(u => '@' + u).join(', ')
       + ' (use + Invite to bring them in).' : '';
     $('hint').textContent = (r.unknown && r.unknown.length ? 'Nobody answers to ' + r.unknown.map(u => '@' + u).join(', ') + '.' :
@@ -2177,6 +2230,7 @@ box.addEventListener('keydown', e => {
     if (e.key === 'Enter' || e.key === 'Tab') { choose(pick); e.preventDefault(); return; }
     if (e.key === 'Escape') { pop.hidden = true; e.preventDefault(); return; }
   }
+  if (e.key === 'Escape' && chat.reply) { noReply(); e.preventDefault(); return; }
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
 });
 $('sendbtn').onclick = send;
