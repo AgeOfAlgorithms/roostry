@@ -528,6 +528,18 @@ class Hub:
         except (OSError, RuntimeError):
             pass
 
+    def failed(self, part, e):
+        """a round of the pump that raised: say where, and give back the database (a write it began and did not
+        finish would hold the lock for every other program, and this hub's own next round would carry it on)"""
+        import traceback
+        log('%s failed: %s\n%s' % (getattr(part, '__qualname__', part), repr(e),
+                                    ''.join(traceback.format_exception(type(e), e, e.__traceback__)[-6:]).rstrip()))
+        try:
+            if self.db.in_transaction:
+                self.db.rollback()
+        except sqlite3.Error:
+            pass
+
     async def pump(self):
         while True:
             try:
@@ -535,8 +547,12 @@ class Hub:
             except asyncio.TimeoutError:
                 pass
             self.wake.clear()
-            self.orch.tick()
-            self.sched.tick()
+            for part in (self.orch.tick, self.sched.tick):
+                try:
+                    part()
+                except Exception as e:                         # (one failed round must not end the hub. It did,
+                    self.failed(part, e)                       #  2026-12-15: the pump died inside a write, the agents'
+                    #  port closed, the page's did not, and the database stayed locked until the process was killed)
             if self.waiting:
                 self.lock_why = await asyncio.to_thread(self.lock_reason)
                 held_back, now = None, time.time()
@@ -916,10 +932,23 @@ async def serve():
     try:
         async with srv:
             await hub.pump()
+    except BaseException as e:                                    # (said at once: the cleanup below may take a while)
+        if not isinstance(e, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
+            log('hub stopping after an error: %r' % e)
+        raise
     finally:                                                      # (both ports go together, however the hub ends)
         watch.cancel()
         keep.cancel()
-        await runner.cleanup()
+        try:                                                      # (the database first: a write left open would lock
+            if hub.db.in_transaction:                             #  out the next hub, and the window waiting to be it)
+                hub.db.rollback()
+        except sqlite3.Error:
+            pass
+        try:                                                      # (open long polls and streams keep the page's port
+            await asyncio.wait_for(runner.cleanup(), 10)          #  bound for as long as they last: not for ever)
+        except (asyncio.TimeoutError, Exception) as e:
+            log('hub: the page server did not close in time (%r); leaving anyway' % e)
+        hub.db.close()
 
 
 # --------------------------------------------------------------------------------------------------------- window
@@ -940,13 +969,28 @@ def window():
     except (AttributeError, OSError):
         pass
 
+    def taken(port):
+        import socket
+        try:
+            socket.create_connection(('127.0.0.1', port), timeout=0.5).close()
+            return True
+        except OSError:
+            return False
+
     def host():                                                   # (hosts the hub; if another one runs, views it
-        while True:                                               #  and takes over when that one goes away)
+        said = None                                               #  and takes over when that one goes away)
+        while True:
+            if taken(PORT) or taken(HTTP):                        # (another hub has a port: wait, without building a
+                time.sleep(2)                                     #  hub of its own each time - that touched the database
+                continue                                          #  and started threads three times a second)
             try:
                 asyncio.run(serve())
+                said = None
             except Exception as e:
-                log('hub stopped:', repr(e))
-            time.sleep(0.3)
+                if repr(e) != said:                               # (once, not every few seconds)
+                    log('hub stopped:', repr(e))
+                said = repr(e)
+            time.sleep(1)
 
     threading.Thread(target=host, daemon=True).start()
     for _ in range(50):
@@ -997,4 +1041,8 @@ if __name__ == '__main__':
     if WINDOW:
         window()
     else:
-        asyncio.run(serve())
+        try:
+            asyncio.run(serve())
+        except Exception as e:
+            log('hub stopped:', repr(e))
+            raise
