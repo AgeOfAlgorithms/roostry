@@ -959,7 +959,7 @@ function render(s) {
           gb(Math.max(0, sys.free.vram)) + ' GB free for new tasks · GPU ' + Math.round(sys.gpu_util) + ' %')]);
 
   // running
-  put('running', run.map(t => [t.id, Math.floor(t.elapsed), t.use, t.ending]), () => run.length ?
+  put('running', run.map(t => [t.id, Math.floor(t.elapsed), t.use, t.ending, t.shared]), () => run.length ?
     h('div', {class: 'cards'}, run.map(t => h('div', {class: 'card' + (t.ending ? ' ending' : '')},
       h('div', {class: 'row1'}, ico(t), h('div', {class: 'what'}, t.what),
         h('button', {class: 'x', title: 'Cancel this task', onclick: () => cancel(t.id, t.what)}, 'Cancel')),
@@ -970,7 +970,10 @@ function render(s) {
       mini('RAM', t.use.ram, t.est.ram, 'GB', gb, t.est_from.ram),
       mini('VRAM', t.use.vram, t.est.vram, 'GB', gb, t.est_from.vram),
       h('div', {class: 'chips'}, t.excl.map(e => h('span', {class: 'chip', title: 'held exclusively'}, e)),
-        h('span', {class: 'chip', title: 'the kind its measurements are filed under'}, t.kind)))))
+        h('span', {class: 'chip', title: 'the kind its measurements are filed under'}, t.kind),
+        (t.shared || []).length ? h('span', {class: 'chip', title: 'A local server this job hands its GPU work to '
+          + '(it worked on the GPU while the job ran). Its use counts here; the queue does not stop it with the job.'},
+          '+ server :' + t.shared.join(', :')) : null))))
     : h('div', {class: 'empty'}, 'Nothing is running.'));
 
   // waiting

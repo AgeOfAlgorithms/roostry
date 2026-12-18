@@ -135,31 +135,52 @@ def read_gpu():
 
 
 def read_gpu_procs():
-    """pid -> dedicated GPU memory in MB (Windows: its own counters, nvidia-smi gives no per-process figure there;
-    Linux: nvidia-smi's compute processes)"""
+    """(pid -> dedicated GPU memory in MB, pid -> GPU use in % of its busiest engine), or (None, None).
+    Windows: its own counters, nvidia-smi gives no per-process figure there. Linux: nvidia-smi's compute processes,
+    and no use figure"""
     if os.name != 'nt':
         try:
             out = subprocess.run(['nvidia-smi', '--query-compute-apps=pid,used_memory', '--format=csv,noheader,nounits'],
                                  capture_output=True, text=True, timeout=6).stdout
-            return {int(p): float(m) for p, m in (l.split(',') for l in out.strip().splitlines() if ',' in l)}
+            return {int(p): float(m) for p, m in (l.split(',') for l in out.strip().splitlines() if ',' in l)}, {}
         except (OSError, ValueError, subprocess.SubprocessError):
-            return None
+            return None, None
     try:
-        out = subprocess.run(['typeperf', r'\GPU Process Memory(*)\Dedicated Usage', '-sc', '1'],
+        out = subprocess.run(['typeperf', r'\GPU Process Memory(*)\Dedicated Usage',
+                              r'\GPU Engine(*)\Utilization Percentage', '-sc', '1'],
                              capture_output=True, text=True, creationflags=NOWIN, timeout=12).stdout
     except (OSError, subprocess.SubprocessError):
-        return None
+        return None, None
     rows = list(csv.reader(l for l in out.splitlines() if l.startswith('"')))
     if len(rows) < 2:
-        return None
-    res = {}
+        return None, None
+    mem, busy = {}, {}
     for head, val in zip(rows[0][1:], rows[1][1:]):
         m = re.search(r'pid_(\d+)_', head)
         if m:
+            pid = int(m.group(1))
             try:
-                res[int(m.group(1))] = res.get(int(m.group(1)), 0.0) + float(val) / 1048576.0
+                if 'GPU Engine' in head:
+                    busy[pid] = max(busy.get(pid, 0.0), float(val))
+                else:
+                    mem[pid] = mem.get(pid, 0.0) + float(val) / 1048576.0
             except ValueError:
                 pass
+    return mem, busy
+
+
+SERVER_BUSY = 20.0        # % GPU: a local server this busy during a job that holds the GPU works for that job
+
+
+def local_servers():
+    """pid -> the local ports it listens on (servers a job may hand its work to: ComfyUI, a model server)"""
+    res = {}
+    try:
+        for c in psutil.net_connections('tcp'):
+            if c.status == psutil.CONN_LISTEN and c.pid and c.laddr and c.laddr.ip in ('127.0.0.1', '0.0.0.0', '::1', '::'):
+                res.setdefault(c.pid, set()).add(c.laddr.port)
+    except (psutil.Error, OSError):
+        pass
     return res
 
 
@@ -173,6 +194,8 @@ class Monitor(threading.Thread):
         self.tick = 0
         self.gpu = None
         self.gpu_procs = None
+        self.gpu_busy = None                  # pid -> GPU use % (Windows)
+        self.servers = {}                     # pid -> local ports it listens on (read while a job holds the GPU)
         self.exe_of = {}                      # pid -> its program's path ('' when it can't be read)
 
     def run(self):
@@ -207,19 +230,35 @@ class Monitor(threading.Thread):
                     games.add(p.pid)
         measured = [t for t in running if t.pid]
         if measured and (self.tick % 3 == 1) and not TEST:
-            self.gpu_procs = read_gpu_procs()
+            self.gpu_procs, self.gpu_busy = read_gpu_procs()
+            if self.gpu_busy and any('gpu' in t.excl for t in measured):
+                self.servers = local_servers()
         elif not measured:
-            self.gpu_procs = None
-        alive = set()
+            self.gpu_procs = self.gpu_busy = None
+        trees = {}
         for t in measured:
-            pids = set()
             try:
                 root = self.proc(t.pid)
-                pids = {t.pid} | {c.pid for c in root.children(recursive=True)}
+                trees[t] = {t.pid} | {c.pid for c in root.children(recursive=True)}
             except psutil.Error:
-                pass
+                trees[t] = set()
+        alive = set()
+        for t in measured:
+            pids = set(trees[t])
             if 'game' in t.excl:
                 pids |= games
+            if 'gpu' in t.excl:
+                # (a job that holds the GPU and hands its work to a local server started outside the queue - a
+                #  ComfyUI client: the server does the work, so it counts for the job while the job runs. Only a
+                #  server that works on the GPU during the job: an idle one that just holds memory is not the job's)
+                others = set().union(*(trees[o] for o in measured if o is not t))
+                for pid, ports in self.servers.items():
+                    if (pid not in pids and pid not in others and pid not in t.shared
+                            and (self.gpu_busy or {}).get(pid, 0.0) >= SERVER_BUSY):
+                        t.shared[pid] = sorted(ports)
+                        log('task #%s: counts the local server on port %s (pid %d), busy on the GPU while it runs' % (
+                            t.id, ','.join(map(str, sorted(ports))), pid))
+                pids |= {pid for pid in t.shared if psutil.pid_exists(pid)}
             cpu = ram = 0.0
             for pid in pids:
                 try:
@@ -305,6 +344,7 @@ class Task:
         self.cpu_sum = 0.0
         self.n = 0
         self.exes = {}                        # program path -> (peak VRAM, peak RAM) of its processes in this task
+        self.shared = {}                      # pid -> ports: a local server this job hands its GPU work to
         self.id = hub.new_id(self)
 
     def exe(self):
@@ -671,6 +711,7 @@ class Hub:
                 'game': t.game, 'excl': t.excl, 'queued': t.arrival, 'cap': t.cap, 'est': t.est,
                 'est_from': t.est_from, 'waited': (t.granted or now) - t.arrival, 'used': self.used(t.agent),
                 'elapsed': (now - t.granted) if t.granted else None, 'use': t.use, 'peak': t.peak, 'why': t.why,
+                'shared': sorted({p for ports in t.shared.values() for p in ports}),
                 'ending': t.how, 'exe': t.exe() or self.kind_exe(t.kind)}
 
     def state(self):

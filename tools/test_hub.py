@@ -1236,5 +1236,36 @@ check("switched on again: today's copy is made at once; the days kept have a cei
 st, b = bset({'keep': 'many'})
 check('... and a number that is none is refused, nothing changed', st == 400 and bset()[1]['keep'] == 365, st)
 
+# a job that holds the GPU and hands its work to a local server started outside the queue (a ComfyUI client): the
+# server counts for the job while it works on the GPU; an idle server that only holds memory does not
+import importlib.util  # noqa: E402
+import types  # noqa: E402
+os.environ['TURN_DIR'] = os.path.join(TMP, 'monitor')
+_spec = importlib.util.spec_from_file_location('hub_server', os.path.join(ROOT, 'hub', 'hub.py'))
+hs = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(hs)
+sleeper = [PY, '-c', 'import time; time.sleep(60)']
+srv, idle, job = (subprocess.Popen(sleeper) for _ in range(3))
+try:
+    hs.TEST = False
+    hs.read_gpu_procs = lambda: ({srv.pid: 9000.0, idle.pid: 3000.0}, {srv.pid: 97.0, idle.pid: 0.0})
+    hs.local_servers = lambda: {srv.pid: {8188}, idle.pid: {11434}}
+    hs.log = lambda *a: None
+    def task(excl):
+        t = type('T', (), {})()                                # (hashable, as a Task is)
+        t.__dict__.update(id=1, pid=job.pid, excl=excl, shared={}, peak={}, exes={}, use={}, cpu_sum=0.0, n=0)
+        return t
+    held, cpu_only = task(['gpu']), task([])
+    for t in (held, cpu_only):
+        hs.Monitor(types.SimpleNamespace(running=[t])).sample()
+    check('a job that holds the GPU counts the local server that works on the GPU meanwhile',
+          held.use['vram'] == 9000.0 and held.shared == {srv.pid: [8188]}, (held.use, held.shared))
+    check('... not an idle server that only holds memory', idle.pid not in held.shared, held.shared)
+    check('... and a job that does not hold the GPU counts no server', cpu_only.shared == {} and cpu_only.use['vram'] == 0.0,
+          (cpu_only.use, cpu_only.shared))
+finally:
+    for p_ in (srv, idle, job):
+        p_.kill()
+
 print('\n%s' % ('ALL OK' if not fails else 'FAILED: ' + ', '.join(fails)))
 sys.exit(1 if fails else 0)
