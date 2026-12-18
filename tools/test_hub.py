@@ -337,6 +337,15 @@ ctx = json.loads(out)['hookSpecificOutput']['additionalContext'] if out else ''
 check('SessionStart tells the session its name and to pick a better one', code == 0 and '@bbbbbbbb' in ctx
       and 'hub.py name' in ctx and 'listen' in ctx, out)
 check('SessionStart reminds the session to stop background processes it no longer needs', 'Housekeeping' in ctx, ctx)
+check('SessionStart tells every session that GPU jobs go through the queue', 'turn.py run --excl gpu' in ctx, ctx)
+code, out = hook(B, 'gpu', {'tool_name': 'Bash', 'tool_input': {'command': 'curl -X POST http://127.0.0.1:8188/prompt -d @wf.json'}})
+dec = json.loads(out)['hookSpecificOutput'] if out else {}
+check('a ComfyUI prompt sent outside the queue is refused, with how to send it through the queue',
+      code == 0 and dec.get('permissionDecision') == 'deny' and 'turn.py run --excl gpu' in dec.get('permissionDecisionReason', ''), out)
+code, out = hook(B, 'gpu', {'tool_name': 'Bash', 'tool_input': {'command': 'python tools/turn.py run --excl gpu -- curl -X POST http://127.0.0.1:8188/prompt -d @wf.json'}})
+check('... and goes through when it runs in the queue', code == 0 and out == '', out)
+code, out = hook(B, 'gpu', {'tool_name': 'Bash', 'tool_input': {'command': 'git status && grep -n "blender -b" notes.md'}})
+check('... and a command that is no GPU job goes through', code == 0 and out == '', out)
 code, out = hook(A, 'start')
 check('a named session is not asked to rename', 'hub.py name' not in out and '@villagers' in out, out)
 hub(A, 'say', 'general', '@bbbbbbbb for the prompt hook')
@@ -952,6 +961,9 @@ rw = [h for g in d['hooks']['Stop'] for h in g['hooks'] if 'listen --rewake' in 
 check('... and the rewake hook that keeps its sessions wakeable (asyncRewake, at every turn end)',
       len(rw) == 1 and rw[0].get('asyncRewake') is True and rw[0]['timeout'] >= 3600, d['hooks']['Stop'])
 check('... and keeps the file out of git', '.claude/settings.local.json' in open(os.path.join(proj, '.git', 'info', 'exclude')).read())
+pre = d['hooks'].get('PreToolUse') or [{}]
+check('... and the check that sends GPU jobs through the queue, before shell commands', len(pre) == 1
+      and pre[0].get('matcher') == 'Bash|PowerShell' and pre[0]['hooks'][0]['command'].endswith('hub_hook.py" gpu'), d['hooks'])
 r = subprocess.run(d['hooks']['SessionStart'][-1]['hooks'][0]['command'], shell=True, env=BASE, capture_output=True,
                    text=True, input=json.dumps({'session_id': B, 'cwd': proj}), timeout=30)
 check('the installed command works from that folder, with an absolute path to the hub\'s command',
@@ -981,6 +993,8 @@ Folders(None, ROOT, fdata).upgrade()
 d = json.load(open(os.path.join(old_proj, '.claude', 'settings.local.json')))
 check('a folder that joined earlier gets the rewake hook when the hub starts, once', sum(
     'listen --rewake' in h['command'] for g in d['hooks']['Stop'] for h in g['hooks']) == 1 and len(d['hooks']['Stop']) == 2, d)
+check('... and the GPU check, once', len(d['hooks'].get('PreToolUse', [])) == 1
+      and d['hooks']['PreToolUse'][0]['hooks'][0]['command'].endswith('hub_hook.py" gpu'), d['hooks'])
 
 # a session with a hook-armed listener and an old background one: the ping wakes it once, through the hook
 bg = subprocess.Popen([PY, HUBCLI, 'listen', '--minutes', '1'], env=dict(BASE, CLAUDE_CODE_SESSION_ID='nnnnnnnn-test'),

@@ -86,6 +86,8 @@ THEMES = ('pine', 'pine-dark', 'pressroom', 'pressroom-dark', 'brass', 'brass-da
 OLD_THEMES = {'paper': 'pressroom', 'deck': 'brass-dark', 'dark': 'midnight', 'light': 'daylight'}   # (removed: the
 #  user found Paper & Ink too close to Pressroom and Flight Deck to Brass & Carbon Night, 2026-12-03)
 EVENTS = (('SessionStart', 'start'), ('UserPromptSubmit', 'prompt'), ('Stop', 'stop'))
+EXTRA = (('PreToolUse', 'gpu', 'Bash|PowerShell'),)     # (event, arg, matcher: added since. Not needed for a folder to
+#  count as joined; a joined folder gets them at the hub's start. gpu: GPU jobs go through the queue - the user, 2026-12-18)
 MARK = 'hub_hook.py'
 
 
@@ -149,12 +151,13 @@ class Folders:
         return 'python "%s" %s' % (os.path.join(self.root, 'tools', 'hub_hook.py').replace(os.sep, '/'), arg)
 
     def ensure_hooks(self, cur):
-        """the three hub_hook.py hooks in a settings dict; -> whether it changed"""
+        """the hub_hook.py hooks in a settings dict (EVENTS and EXTRA); -> whether it changed"""
         hooks, changed = cur.setdefault('hooks', {}), False
-        for ev, arg in EVENTS:
+        for ev, arg, *match in EVENTS + EXTRA:
             groups = hooks.setdefault(ev, [])
             if not any(is_hook(h.get('command'), arg) for g in groups for h in g.get('hooks', [])):
-                groups.append({'hooks': [{'type': 'command', 'command': self.hook_cmd(arg), 'timeout': 5}]})
+                groups.append(dict({'matcher': match[0]} if match else {},
+                                   hooks=[{'type': 'command', 'command': self.hook_cmd(arg), 'timeout': 5}]))
                 changed = True
         return changed
 
@@ -162,7 +165,15 @@ class Folders:
         """folders that joined before an adapter's piece existed get it (at the hub's start; each install is
         idempotent)"""
         for folder in self.cfg().get('folders', []):
-            if self.has_hooks(os.path.join(folder, '.claude', 'settings.local.json')):
+            f = os.path.join(folder, '.claude', 'settings.local.json')
+            if self.has_hooks(f):
+                try:
+                    cur = json.load(open(f, encoding='utf-8'))
+                    if self.ensure_hooks(cur):                 # (hooks added since: EXTRA)
+                        json.dump(cur, open(f, 'w', encoding='utf-8'), indent=2)
+                        log('folders: added the newer Roostry hooks to %s' % folder)
+                except (OSError, ValueError):
+                    pass
                 adapters.run_all(self.adapter_dirs, 'install', folder, log)
 
     @staticmethod
@@ -217,7 +228,7 @@ class Folders:
         adapters.run_all(self.adapter_dirs, 'remove', folder)
         try:
             cur = json.load(open(f, encoding='utf-8'))
-            for ev, arg in EVENTS:
+            for ev, arg, *_ in EVENTS + EXTRA:
                 groups = [g for g in cur.get('hooks', {}).get(ev, [])
                           if not any(is_hook(h.get('command'), arg) for h in g.get('hooks', []))]
                 if groups:
