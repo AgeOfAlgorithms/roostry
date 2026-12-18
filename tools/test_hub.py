@@ -337,8 +337,8 @@ ctx = json.loads(out)['hookSpecificOutput']['additionalContext'] if out else ''
 check('SessionStart tells the session its name and to pick a better one', code == 0 and '@bbbbbbbb' in ctx
       and 'hub.py name' in ctx and 'listen' in ctx, out)
 check('SessionStart reminds the session to stop background processes it no longer needs', 'Housekeeping' in ctx, ctx)
-check('SessionStart tells every session that GPU jobs go through the queue, and why', 'turn.py run --excl gpu' in ctx
-      and 'one GPU' in ctx, ctx)
+check('SessionStart tells every session that heavy jobs (GPU, CPU, RAM) go through the queue, and why', 'turn.py run' in ctx
+      and '--excl gpu' in ctx and '--excl none --cpu' in ctx and 'one GPU, one set of CPU cores' in ctx, ctx)
 code, out = hook(A, 'start')
 check('a named session is not asked to rename', 'hub.py name' not in out and '@villagers' in out, out)
 hub(A, 'say', 'general', '@bbbbbbbb for the prompt hook')
