@@ -568,12 +568,10 @@ def hooks_for(folder):
     except ValueError:
         sys.exit('hub: its .claude/settings.local.json is not valid JSON; fix that first')
     hook = os.path.join(root, 'tools', 'hub_hook.py').replace(os.sep, '/')
-    for ev, arg, *match in (('SessionStart', 'start'), ('UserPromptSubmit', 'prompt'), ('Stop', 'stop'),
-                            ('PreToolUse', 'gpu', 'Bash|PowerShell')):           # (as hub/folders.py EVENTS + EXTRA)
+    for ev, arg in (('SessionStart', 'start'), ('UserPromptSubmit', 'prompt'), ('Stop', 'stop')):
         groups = cur.setdefault('hooks', {}).setdefault(ev, [])
         if not any('hub_hook.py" ' + arg in (h.get('command') or '') for g in groups for h in g.get('hooks', [])):
-            groups.append(dict({'matcher': match[0]} if match else {},
-                               hooks=[{'type': 'command', 'command': 'python "%s" %s' % (hook, arg), 'timeout': 5}]))
+            groups.append({'hooks': [{'type': 'command', 'command': 'python "%s" %s' % (hook, arg), 'timeout': 5}]})
     os.makedirs(os.path.dirname(f), exist_ok=True)
     json.dump(cur, open(f, 'w', encoding='utf-8'), indent=2)
     adapters.run_all(adapters.roots(root, turn.HOME), 'install', folder)
