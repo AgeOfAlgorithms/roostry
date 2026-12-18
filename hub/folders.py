@@ -148,7 +148,7 @@ class Folders:
     def hook_cmd(self, arg):
         if os.environ.get('ROOSTRY_EXE'):                      # (a build: the program itself runs the hooks)
             return '"%s" hook %s' % (os.environ['ROOSTRY_EXE'].replace(os.sep, '/'), arg)
-        return 'python "%s" %s' % (os.path.join(self.root, 'tools', 'hub_hook.py').replace(os.sep, '/'), arg)
+        return 'python "%s" %s' % (os.path.join(os.path.abspath(self.root), 'tools', 'hub_hook.py').replace(os.sep, '/'), arg)
 
     def ensure_hooks(self, cur):
         """the hub_hook.py hooks in a settings dict (EVENTS and EXTRA); -> whether it changed"""
