@@ -254,6 +254,11 @@ check('an agent replies with --reply-to; read shows the ids and what a reply ans
       'hub: posted' in out and '(reply to USER [%d]' % mine['id'] in out2 and '[%d]' % orig in out2, out + out2)
 out = hub(B, 'say', 'general', '--reply-to', str(orig), 'not from this room')
 check('a reply to a message of another room is posted as a plain message, and says so', 'no message %d in this room' % orig in out, out)
+hub(A, 'say', 'door-api', '[door.png](C:/x/door.png) the hinge side')
+pic = json.loads(http('/api/chat?room=%d' % dr)[1])['messages'][-1]['id']
+hub(B, 'say', 'door-api', '--reply-to', str(pic), 'nice')
+q = json.loads(http('/api/chat?room=%d' % dr)[1])['messages'][-1].get('quote') or {}
+check('a quoted link shows as its label, not the markdown', q.get('text') == 'door.png the hinge side', q)
 st, body = http('/api/chat/around?id=%d' % orig)
 ar = json.loads(body)
 check('the window can fetch a message with its neighbours (to go to an original not on screen)',

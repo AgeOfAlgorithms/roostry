@@ -1103,7 +1103,7 @@ class Chat:
         r = self.db.execute('SELECT id, author, name, kind, text FROM messages WHERE id=?', (mid,)).fetchone()
         if not r:
             return None
-        t = ' '.join(self.text_now(r[4]).split())
+        t = ' '.join(re.sub(r'\[([^\]\n]*)\]\([^)\n]+\)', r'\1', self.text_now(r[4])).split())   # (a link: its label)
         return {'id': r[0], 'name': self.name_now(r[1], r[3], r[2]), 'kind': r[3],
                 'text': t if len(t) <= self.QUOTE else t[:self.QUOTE - 1].rstrip() + '\u2026'}
 

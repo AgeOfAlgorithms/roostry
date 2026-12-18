@@ -476,6 +476,7 @@
   .at.me { color: #15171c; background: var(--warn); }
   .path { font: calc(12px * var(--fs, 1)) Consolas, monospace; color: var(--dim); }
   .att { margin-top: 8px; }
+  .body > .att { margin: 6px 0 8px; }                 /* (a picture shown where it sits in the text) */
   .fchip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; background: var(--panel2);
            box-shadow: inset 0 0 0 1px var(--line); max-width: 100%; }
   .fchip .fn { font: calc(12.5px * var(--fs, 1)) Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1749,17 +1750,25 @@ function codeBlock(part) {                           // a fenced block: ```lang 
   return h('div', {class: 'code'}, h('div', {class: 'codehead'}, h('span', {}, known ? hljs.getLanguage(lang).name || lang : (given || 'text')), copy), pre);
 }
 function block(text, files) {                  // a small, safe markdown: fenced code, headings, lists, inline marks
-  const box = h('div', {class: 'body'});
+  const box = h('div', {class: 'body'}), placed = files.placed || (files.placed = new Set());   // (pictures shown in place)
   const parts = text.split(/```/);
   parts.forEach((part, i) => {
     if (i % 2) { box.append(codeBlock(part)); return; }
     if (!part.trim()) return;
     part.replace(/^\n+|\n+$/g, '').split('\n').forEach(line => {
-      let m;
-      if ((m = line.match(/^#{1,4}\s+(.*)$/))) box.append(h('div', {class: 'ln h'}, inline(m[1], files)));
+      let m, el;
+      const had = files.length;
+      if ((m = line.match(/^#{1,4}\s+(.*)$/))) el = h('div', {class: 'ln h'}, inline(m[1], files));
       else if ((m = line.match(/^\s*([-*]|\d+[.)])\s+(.*)$/)))           // (a numbered item keeps its number)
-        box.append(h('div', {class: 'ln li'}, /\d/.test(m[1]) ? m[1].replace(')', '.') + ' ' : '• ', inline(m[2], files)));
-      else box.append(h('div', {class: 'ln'}, inline(line, files)));
+        el = h('div', {class: 'ln li'}, /\d/.test(m[1]) ? m[1].replace(')', '.') + ' ' : '• ', inline(m[2], files));
+      else el = h('div', {class: 'ln'}, inline(line, files));
+      const imgs = files.slice(had).filter(f => IMG.test(f) && !placed.has(f));
+      // (a picture shows where it was put in the text, not at the end with the rest: a line that is only its link
+      //  becomes the picture, a line with words keeps them and the picture follows it)
+      const bare = imgs.length && [...el.childNodes].every(n => n.nodeType === 3 ? !n.textContent.trim()
+        : n.classList && n.classList.contains('path') && IMG.test(n.title === 'Show in Explorer' ? n.textContent : n.title));
+      if (!bare) box.append(el);
+      imgs.forEach(f => { placed.add(f); box.append(attachment(f)); });
     });
   });
   return box;
@@ -1888,7 +1897,8 @@ function renderMsg(m, roomName) {
       el.append(h('button', {class: 'copy msgreply', title: 'Reply to this message' + (m.kind === 'agent' ? ' (pings ' + m.name + ')' : ''),
                              onclick: () => replyTo(m)}, 'Reply'));
   }
-  [...new Set(files)].forEach(f => { const a = attachment(f); if (a) el.append(a); });
+  [...new Set(files)].filter(f => !files.placed || !files.placed.has(f))      // (the rest: what is not a picture shown
+    .forEach(f => { const a = attachment(f); if (a) el.append(a); });         //  in place, as before, at the end)
   chat.prev = m;
   return el;
 }
