@@ -1266,6 +1266,20 @@ try:
 finally:
     for p_ in (srv, idle, job):
         p_.kill()
+# ... on Linux the GPU use of each program comes from nvidia-smi's process monitor (a sample from a real driver)
+PMON = '''# gpu         pid   type     sm    mem    enc    dec    jpg    ofa    command
+# Idx           #    C/G      %      %      %      %      %      %    name
+    0       7292   C+G      -      -      -      -      -      -    ShellExperience
+    0      10128     C     76     35      -      -      -      -    python
+    0      12868   C+G     11      4      -      1      -      -    msedge
+    1      10128     C     90     10      -      -      -      -    python
+    1          -     -      -      -      -      -      -      -    -
+'''
+check('nvidia-smi pmon: compute use per program, the busiest GPU of each, "-" as none',
+      hs.parse_pmon(PMON) == {7292: 0.0, 10128: 90.0, 12868: 11.0} and hs.parse_pmon('') == {}, hs.parse_pmon(PMON))
+check('... with its columns found by name (an older driver has fewer)', hs.parse_pmon(
+    '# gpu   pid  type  sm  mem  enc  dec  command\n# Idx   #  C/G  %  %  %  %  name\n    0  4242  C  55  20  -  -  comfy\n')
+    == {4242: 55.0})
 
 print('\n%s' % ('ALL OK' if not fails else 'FAILED: ' + ', '.join(fails)))
 sys.exit(1 if fails else 0)

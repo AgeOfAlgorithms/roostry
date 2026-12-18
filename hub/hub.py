@@ -136,15 +136,21 @@ def read_gpu():
 
 def read_gpu_procs():
     """(pid -> dedicated GPU memory in MB, pid -> GPU use in % of its busiest engine), or (None, None).
-    Windows: its own counters, nvidia-smi gives no per-process figure there. Linux: nvidia-smi's compute processes,
-    and no use figure"""
+    Windows: its own counters, nvidia-smi gives no per-process memory there. Linux: nvidia-smi's compute processes,
+    and its process monitor (pmon) for the use; an NVIDIA GPU only"""
     if os.name != 'nt':
         try:
             out = subprocess.run(['nvidia-smi', '--query-compute-apps=pid,used_memory', '--format=csv,noheader,nounits'],
                                  capture_output=True, text=True, timeout=6).stdout
-            return {int(p): float(m) for p, m in (l.split(',') for l in out.strip().splitlines() if ',' in l)}, {}
+            mem = {int(p): float(m) for p, m in (l.split(',') for l in out.strip().splitlines() if ',' in l)}
         except (OSError, ValueError, subprocess.SubprocessError):
             return None, None
+        try:
+            busy = parse_pmon(subprocess.run(['nvidia-smi', 'pmon', '-c', '1', '-s', 'u'], capture_output=True,
+                                             text=True, timeout=6).stdout)
+        except (OSError, subprocess.SubprocessError):
+            busy = {}
+        return mem, busy
     try:
         out = subprocess.run(['typeperf', r'\GPU Process Memory(*)\Dedicated Usage',
                               r'\GPU Engine(*)\Utilization Percentage', '-sc', '1'],
@@ -167,6 +173,30 @@ def read_gpu_procs():
             except ValueError:
                 pass
     return mem, busy
+
+
+def parse_pmon(out):
+    """pid -> compute use (sm %) from `nvidia-smi pmon -s u`: a "# gpu pid type sm ..." header, then a line a process
+    per GPU ("-": none). Columns found by name: they differ between driver versions"""
+    busy, cols = {}, None
+    for line in (out or '').splitlines():
+        f = line.split()
+        if line.startswith('#'):
+            if cols is None and 'pid' in f and 'sm' in f:
+                cols = (f.index('pid') - 1, f.index('sm') - 1)          # (less the "#")
+            continue
+        if cols is None or len(f) <= max(cols):
+            continue
+        try:
+            pid = int(f[cols[0]])
+        except ValueError:
+            continue                                                    # ("-": a GPU with no process)
+        try:
+            use = float(f[cols[1]])
+        except ValueError:
+            use = 0.0
+        busy[pid] = max(busy.get(pid, 0.0), use)                        # (a process on several GPUs: its busiest)
+    return busy
 
 
 SERVER_BUSY = 20.0        # % GPU: a local server this busy during a job that holds the GPU works for that job
