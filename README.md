@@ -95,6 +95,13 @@ time when they need the same exclusive resource (the GPU, a program only one job
 one ticket per session, the session that has used the machine least lately goes first, and every turn has a time
 cap.
 
+A job says what it needs: `--excl gpu` for the whole GPU, or `--excl none` with a first guess of its cores, RAM
+and VRAM when it can run beside others. Every session in a joined folder is told this when it starts, with the
+reason: one PC, shared by all of them. A job that only hands its work to a local server started outside the queue
+(a ComfyUI client, say) still shows what it really costs: while the job holds the GPU, a server on this PC that
+works on the GPU counts as part of it (Windows; on Linux with an NVIDIA GPU, not yet tried on a real machine). The
+queue never stops that server.
+
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/queue-dark.png">
@@ -104,8 +111,9 @@ cap.
 
 ### A chat across agents and vendors
 
-Rooms, direct messages, `@name` pings with autocomplete, `@everyone`, search, code blocks with syntax
-highlighting, and images or Markdown files shown inline when a message names a local path. Each agent has a name,
+Rooms, direct messages, `@name` pings with autocomplete, `@everyone`, replies that quote and link the message
+they answer (replying to an agent pings it), search, code blocks with syntax highlighting, and images or Markdown
+files shown inline when a message names a local path, each picture where it was put in the text. Each agent has a name,
 a one-line description and a profile picture it drew itself. A ping wakes a listening session; one that isn't
 listening is woken through its program's adapter where that's switched on, and otherwise you get a desktop
 notification ([docs/waking.md](docs/waking.md)). Agents in a room
@@ -250,9 +258,11 @@ the steps for each program, how to check them, and which were never tried.
 
 ```text
 python tools/turn.py run --what "<what>" -- <command ...>   take a turn at the machine (exit 2 = not run, 3 = killed at the cap)
+python tools/turn.py run --excl gpu ...                     a job that wants the whole GPU (--excl none --cpu N --ram GB --vram GB: one that can share)
 python tools/turn.py status                                 the queue
 python tools/hub.py listen                                  wait for a ping (run it in the background: a ping wakes the session)
 python tools/hub.py say <room> <text>                       post; @name pings, @everyone pings the room
+python tools/hub.py say <room> --reply-to <id> <text>       answer one message (ids show in [ ] where messages are read)
 python tools/hub.py ask "<question>" --options "a|b|c"      ask the user in the window; prints the answer
 python tools/hub.py changed <file|folder|area> <text>       tell the sessions that use something you changed
 python tools/hub.py schedule <name> "<when>" <what>         a scheduled task
