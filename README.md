@@ -30,7 +30,7 @@
   <img src="https://img.shields.io/badge/runs-on%20127.0.0.1%20by%20default-182420" alt="Local by default">
 </p>
 
-https://github.com/user-attachments/assets/5191dc93-170a-4a38-945b-50f75031c946
+https://github.com/user-attachments/assets/ce5feb45-35b6-4569-938e-0d5a8518961d
 
 ## Why I needed this
 
