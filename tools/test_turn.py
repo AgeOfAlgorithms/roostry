@@ -164,6 +164,11 @@ st = turn.ask({'op': 'status'})
 kinds = {x['kind']: x for x in st['kinds']}
 check('a measured kind is remembered with its RAM', 'probe' in kinds and kinds['probe']['est'].get('ram', 0) > 300,
       kinds.get('probe'))
+g = subprocess.run([PY, TURN, 'run', '--excl', 'gpu', '--kind', 'probe', '--', PY, '-c', 'import time;time.sleep(9)'],
+                   env=dict(BASE, CLAUDE_CODE_SESSION_ID='K'), capture_output=True, timeout=60)
+kinds = {x['kind']: x for x in turn.ask({'op': 'status'})['kinds']}
+check('a job that holds the GPU is filed as its own kind, apart from a CPU-only job of the same name',
+      'probe+gpu' in kinds and kinds['probe']['runs'] == 1, sorted(kinds))
 import json as _json, urllib.request as _ur, urllib.parse as _up  # noqa: E401,E402
 hist = _json.loads(_ur.urlopen('http://127.0.0.1:47956/api/state', timeout=5).read())['history']
 exe = next((x.get('exe') for x in hist if x['kind'] == 'probe'), '')

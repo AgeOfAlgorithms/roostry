@@ -355,6 +355,10 @@ class Task:
         if not kind:
             head = self.what.split(':')[0].strip().lower() if ':' in self.what else ''
             kind = '%s/%s' % (head or self.label.split('/')[0].lower(), self.game)
+        if 'gpu' in self.excl and 'game' not in self.excl:
+            kind = kind[:56] + '+gpu'                              # (a job that holds the GPU is its own kind: what it
+            #  takes - with a local server's 17 GB counted - is not what a CPU-only job of the same name needs.
+            #  2026-12-18: a CPU render waited for 20 GB VRAM learned from image jobs filed under the same name)
         self.kind = kind[:60]
         self.cap = max(1.0, min(float(msg.get('cap') or CAP_DEFAULT), CAP_MAX))
         self.given = {k: (float(msg[k]) if msg.get(k) is not None else None) for k in ('cpu', 'ram', 'vram')}
