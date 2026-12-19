@@ -274,7 +274,10 @@
   .addrow textarea { flex: 1 1 100%; min-width: 0; background: var(--panel); color: var(--fg); border: 1px solid var(--line);
                      border-radius: 8px; padding: 8px 10px; font: calc(13px * var(--fs, 1))/1.5 Consolas, monospace; resize: none;
                      min-height: 38px; max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; }
-  #sc-list td.job { width: 60%; white-space: pre-wrap; }       /* (the task gets the room: the other columns stack) */
+  #sc-list td.job { width: 60%; }                              /* (the task gets the room: the other columns stack) */
+  #sc-list .task { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical;
+                   -webkit-line-clamp: 4; overflow: hidden; cursor: pointer; }             /* (four lines, then "..."; a click shows all) */
+  #sc-list .task:hover, #sc-list .task:focus-visible { color: var(--acc); }
   #sc-list td.acts { white-space: normal; width: 1%; min-width: 150px; } #sc-list td.acts button { margin: 0 2px 4px 0; }
   .empty code { background: var(--bg); border-radius: 4px; padding: 1px 5px; font: calc(12.5px * var(--fs, 1)) Consolas, monospace; }
   /* ---- navigation and chat ---- */
@@ -762,6 +765,11 @@
   <div style="font-weight:650;font-size:calc(15px * var(--fs, 1))" id="ask-title"></div>
   <div class="dim" style="margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere" id="ask-text"></div>
   <div class="row"><button id="ask-no">Cancel</button><button class="go danger" id="ask-ok">OK</button></div>
+</dialog>
+<dialog id="scdlg" style="width:min(720px,94vw)" onclick="if (event.target === this) this.close()">
+  <div style="font-weight:650;font-size:calc(15px * var(--fs, 1))" id="sct-title"></div>
+  <div style="margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:65vh;overflow-y:auto" id="sct-text"></div>
+  <div class="row"><button autofocus onclick="this.closest('dialog').close()">Close</button></div>
 </dialog>
 <dialog id="dmdlg">
   <div style="font-weight:650;font-size:calc(15px * var(--fs, 1))">Direct message</div>
@@ -2281,7 +2289,8 @@ async function loadSchedules() {
       h('td', {class: 'nowrap'}, i.when),
       h('td', {class: 'nowrap'}, ...(i.paused ? [i.next ? 'paused' : i.runs ? 'done' : 'missed'] : [stamp(i.next), h('div', {class: 'dim'}, inText(i.in))])),
       h('td', {class: 'nowrap'}, i.runs, i.skipped ? h('div', {class: 'dim'}, i.skipped + ' skipped') : null),
-      h('td', {class: 'job'}, i.what),
+      h('td', {class: 'job'}, h('div', {class: 'task', tabindex: 0, role: 'button', title: 'Show the whole task',
+        onclick: () => scShow(i), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); scShow(i); } }}, i.what)),
       h('td', {class: 'nowrap dim'}, i.by),
       h('td', {class: 'acts'}, btn('Run now', () => act(i, 'run'), 'Send it now (the schedule keeps its times)'), ' ',
         i.next ? btn(i.paused ? 'Resume' : 'Pause', () => act(i, i.paused ? 'resume' : 'pause')) : null, ' ',
@@ -2290,6 +2299,10 @@ async function loadSchedules() {
           $('sc-add').textContent = 'Save #' + i.id; $('sc-cancel').hidden = false; scPreview(); scGrow(); $('sc-what').focus(); }), ' ',
         btn('Delete', () => act(i, 'delete'))))))]
     : [h('div', {class: 'hint', style: 'padding:6px 2px'}, 'No schedules yet.')]);
+}
+function scShow(i) {                                         // the whole task of one schedule, in a dialog
+  $('sct-title').textContent = '#' + i.id + ' · @' + i.agent + ' · ' + i.when;
+  $('sct-text').textContent = i.what; $('scdlg').showModal(); $('sct-text').scrollTop = 0;
 }
 const SC_HINT = {repeat: 'When: every 5m, every 2h, daily 09:00, weekdays 18:30, mon,wed,fri 09:00, or a cron line (*/15 * * * *). For one run only, choose Once.',
   once: 'Runs one time at the date and time you pick, then stays in the list as done.'};
