@@ -177,6 +177,9 @@
        font-weight: 700; padding: 10px 12px 8px; white-space: nowrap; }
   td { padding: 8px 12px; border-top: 1px solid var(--line); vertical-align: top; }
   td.job { overflow-wrap: anywhere; min-width: 200px; }
+  td.use span { white-space: nowrap; }                          /* (peak use breaks between its parts, not inside one) */
+  .tabs .show { margin-left: auto; align-self: center; color: var(--dim); font-size: calc(12px * var(--fs, 1)); }
+  .tabs .show select { margin-left: 6px; }
   td.nowrap, th.nowrap { white-space: nowrap; }
   tr.bad td { color: var(--bad); }
   tr.faded td { color: var(--dim); }
@@ -992,20 +995,26 @@ function render(s) {
 
   // tabs
   const TABS = [['recent', 'Recent tasks'], ['sessions', 'Sessions'], ['kinds', 'Measured costs']];
-  put('tabs', tab, () => TABS.map(([k, name]) => h('button', {class: 'tab' + (k === tab ? ' on' : ''),
-    onclick: () => { tab = k; localStorage.setItem('tab', k); render(state); }}, name)));
+  const SHOW = [15, 30, 80], shown = +localStorage.getItem('recentN') || 15, total = s.history.length;
+  put('tabs', [tab, shown, total], () => [...TABS.map(([k, name]) => h('button', {class: 'tab' + (k === tab ? ' on' : ''),
+    onclick: () => { tab = k; localStorage.setItem('tab', k); render(state); }}, name)),
+    tab === 'recent' && total > SHOW[0] ? h('label', {class: 'show'}, 'Show', (() => {
+      const sel = h('select', {onchange: e => { localStorage.setItem('recentN', e.target.value); render(state); }},
+        SHOW.map(n => h('option', {value: n}, 'the last ' + n)));
+      sel.value = shown; return sel; })()) : null]);
   const T = (heads, rows) => h('table', {}, h('thead', {}, h('tr', {}, heads.map(x => h('th', {}, x)))),
                                h('tbody', {}, rows));
-  if (tab === 'recent') put('tabbody', ['r', s.history.map(r => [r.id, Math.floor(r.ago / 15)])], () =>
-    T(['', 'Ended', 'Agent', 'Session', 'Job', 'Queued', 'Waited', 'Ran', 'Peak use', 'Result'], s.history.map(r =>
+  const recent = s.history.slice(0, shown);
+  if (tab === 'recent') put('tabbody', ['r', recent.map(r => [r.id, Math.floor(r.ago / 15)])], () =>
+    T(['', 'Ended', 'Agent', 'Job', 'Queued', 'Waited', 'Ran', 'Peak use', 'Result'], recent.map(r =>
       h('tr', {class: r.how === 'done' ? 'faded' : 'bad'}, h('td', {}, ico(r)),
-        h('td', {class: 'nowrap num'}, ago(r.ago)), h('td', {class: 'nowrap'}, r.agent),
-        h('td', {class: 'num'}, r.sid), h('td', {class: 'job'}, r.what), h('td', {class: 'num'}, clock(r.queued)),
+        h('td', {class: 'nowrap num'}, ago(r.ago)), h('td', {class: 'nowrap', title: 'session ' + r.sid}, r.agent),
+        h('td', {class: 'job'}, r.what), h('td', {class: 'num'}, clock(r.queued)),
         h('td', {class: 'num'}, r.waited == null ? '' : dur(r.waited)),
         h('td', {class: 'num'}, r.secs == null ? '' : dur(r.secs)),
-        h('td', {class: 'nowrap num'}, r.ram == null ? '' : (r.cpu || 0).toFixed(1) + ' cores · ' + gb(r.ram) +
-          ' GB' + (r.vram == null ? '' : ' · ' + gb(r.vram) + ' GB VRAM')),
-        h('td', {}, r.how)))));
+        h('td', {class: 'use num'}, r.ram == null ? '' : [h('span', {}, (r.cpu || 0).toFixed(1) + ' cores'), ' · ',
+          h('span', {}, gb(r.ram) + ' GB'), r.vram == null ? '' : ' · ', r.vram == null ? '' : h('span', {}, gb(r.vram) + ' GB VRAM')]),
+        h('td', {class: 'nowrap'}, r.how)))));
   if (tab === 'sessions') put('tabbody', ['s', s.sessions.map(r => [r.label, Math.floor(r.ago / 15), r.open])], () =>
     T(['Agent', 'Session', 'Folder', 'Working on', 'Last heard', 'Used (30 min)'], s.sessions.map(r =>
       h('tr', {class: r.open ? '' : 'faded'}, h('td', {class: 'nowrap'}, r.agent), h('td', {class: 'num'}, r.sid),
