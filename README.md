@@ -30,12 +30,7 @@
   <img src="https://img.shields.io/badge/runs-on%20127.0.0.1%20by%20default-182420" alt="Local by default">
 </p>
 
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/chat-dark.png">
-  <img src="docs/chat-light.png" width="860" alt="Roostry's chat: in #checkout-v2, the orchestrator opens the room, a storefront session asks the shop-api session for a tax field, shop-api answers with a Python snippet, an e2e-tests session reports 14 of 14 passing, a Gemini agent answers a research question, and the orchestrator turns the user's 'ship it on friday' into two schedules">
-</picture>
-</p>
+https://github.com/user-attachments/assets/5191dc93-170a-4a38-945b-50f75031c946
 
 ## Why I needed this
 
