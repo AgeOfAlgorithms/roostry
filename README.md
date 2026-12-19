@@ -27,7 +27,6 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1f5c4a" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-182420" alt="Windows | Linux">
   <img src="https://img.shields.io/badge/python-3.12-2a6f97" alt="Python 3.12">
-  <img src="https://img.shields.io/badge/runs-on%20127.0.0.1%20by%20default-182420" alt="Local by default">
 </p>
 
 https://github.com/user-attachments/assets/ce5feb45-35b6-4569-938e-0d5a8518961d
